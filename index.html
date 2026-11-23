@@ -6695,6 +6695,9 @@
                                     <button onclick="filterApprovalTableByStatus('admin-leave-table-body', 'rejected', this)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all hover:text-rose-700">
                                         ไม่อนุมัติ <span id="leave-rejected-count-badge" class="ml-1 px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">0</span>
                                     </button>
+                                    <button onclick="filterApprovalTableByStatus('admin-leave-table-body', 'cancelled', this)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all hover:text-slate-700">
+                                        ยกเลิก <span id="leave-cancelled-count-badge" class="ml-1 px-1.5 py-0.2 rounded-full bg-slate-200 text-slate-800 text-[10px] font-bold">0</span>
+                                    </button>
                                 </div>
                                 <span id="admin-cycle-range-label" class="hidden text-xs text-slate-400 font-normal">
                                     <i class="fa-solid fa-calendar-alt mr-1"></i>รอบ: กำลังโหลด…
@@ -10998,6 +11001,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
                 if (status === 'rejected') {
                     return normalizedStatus.includes('ไม่อนุมัติ') || normalizedStatus.includes('ปฏิเสธ');
+                }
+                if (status === 'cancelled') {
+                    return normalizedStatus.includes('ยกเลิก');
                 }
                 return true;
             }
@@ -23205,6 +23211,7 @@ async function loadAdminEmployees() {
                     let leaveDueIn5 = 0;
                     let approvedCount = 0;
                     let rejectedCount = 0;
+                    let cancelledCount = 0;
                     const today = (typeof getTodayDateString === 'function') ? getTodayDateString() : new Date().toISOString().split('T')[0];
 
                     const leaveContainer = document.getElementById('admin-leave-table-body');
@@ -23241,7 +23248,9 @@ async function loadAdminEmployees() {
                         const reason = req["เหตุผล"] || req["หมายเหตุ"] || "-";
                         const status = req["สถานะ"] || "รออนุมัติ";
                         const isPending = (status === 'รออนุมัติ' || status === 'รอตรวจสอบ');
-                        const isApproved = !isPending && !status.includes('ไม่') && !status.includes('ปฏิเสธ');
+                        const isCancelled = status.includes('ยกเลิก');
+                        const isRejected = status.includes('ไม่') || status.includes('ปฏิเสธ');
+                        const isApproved = !isPending && !isRejected && !isCancelled;
                         const empName = req["ชื่อ-นามสกุล"] || req["name"] || req["employee_name"] || '';
                         const empDisplay = getAdminEmployeeDisplay(empId, empName);
 
@@ -23268,17 +23277,22 @@ async function loadAdminEmployees() {
                                 <div style="display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap">
                                     <button onclick='openDecisionModal("leave", ${safeJson(req)}, "อนุมัติแล้ว")' class="action-btn action-btn-approve"><i class="fa-solid fa-check"></i> อนุมัติ</button>
                                     <button onclick='openDecisionModal("leave", ${safeJson(req)}, "ไม่อนุมัติ")' class="action-btn action-btn-reject"><i class="fa-solid fa-xmark"></i> ปฏิเสธ</button>
+                                    <button onclick='openDecisionModal("leave", ${safeJson(req)}, "ยกเลิก")' class="action-btn action-btn-reject"><i class="fa-solid fa-ban"></i> ยกเลิก</button>
                                     <button onclick='printLeaveRecord(${safeJson(req)})' class="action-btn action-btn-print" title="พิมพ์ใบลา"><i class="fa-solid fa-print"></i> พิมพ์</button>
                                 </div>`;
                         } else {
                             if (isApproved) approvedCount++;
-                            else rejectedCount++;
+                            else if (isRejected) rejectedCount++;
+                            else if (isCancelled) cancelledCount++;
                             checkboxHtml = `<span class="text-slate-300 text-xs text-center block">-</span>`;
-                            const badgeClass = isApproved ? 'bg-emerald-100 text-emerald-700 border-emerald-200' : 'bg-rose-100 text-rose-700 border-rose-200';
-                            const badgeIcon = isApproved ? 'fa-check' : 'fa-xmark';
+                            const badgeClass = isApproved
+                                ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
+                                : (isCancelled ? 'bg-slate-200 text-slate-700 border-slate-300' : 'bg-rose-100 text-rose-700 border-rose-200');
+                            const badgeIcon = isApproved ? 'fa-check' : (isCancelled ? 'fa-ban' : 'fa-xmark');
                             statusBadge = `<span class="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${badgeClass}"><i class="fa-solid ${badgeIcon} text-[8px]"></i> ${escapeHtml(status)}</span>`;
                             actionHtml = `
-                                <div style="display:flex;gap:4px;justify-content:flex-end">
+                                <div style="display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap">
+                                    ${(isApproved) ? `<button onclick='openDecisionModal("leave", ${safeJson(req)}, "ยกเลิก")' class="action-btn action-btn-reject"><i class="fa-solid fa-ban"></i> ยกเลิกใบลา</button>` : ''}
                                     <button onclick='printLeaveRecord(${safeJson(req)})' class="action-btn action-btn-print" title="พิมพ์ใบลา"><i class="fa-solid fa-print"></i> พิมพ์</button>
                                 </div>`;
                         }
@@ -23304,6 +23318,7 @@ async function loadAdminEmployees() {
                     setStatValue('leave-pending-count-badge', leavePendingCount);
                     setStatValue('leave-approved-count-badge', approvedCount);
                     setStatValue('leave-rejected-count-badge', rejectedCount);
+                    setStatValue('leave-cancelled-count-badge', cancelledCount);
                     const countEl = document.getElementById('leave-count');
                     if (countEl) countEl.textContent = `${allRows.length} รายการ`;
                 }
@@ -24150,7 +24165,9 @@ async function loadAdminEmployees() {
                 const closeBtn = document.querySelector('#admin-decision-modal button[onclick="closeDecisionModal()"]');
                 if (closeBtn) closeBtn.disabled = false;
 
-                const verb = actionType === 'อนุมัติแล้ว' ? 'อนุมัติ' : 'ปฏิเสธ';
+                const verb = actionType === 'อนุมัติแล้ว'
+                    ? 'อนุมัติ'
+                    : (actionType === 'ยกเลิก' ? 'ยกเลิก' : 'ปฏิเสธ');
                 titleEl.textContent = `พิจารณา ${verb} คำขอ (${type.toUpperCase()})`;
 
                 document.getElementById("admin-decision-modal").classList.remove("hidden");
@@ -24167,6 +24184,10 @@ async function loadAdminEmployees() {
                     approveBtn.className = "flex-1 py-2.5 bg-green-700 hover:bg-green-800 text-white font-semibold text-xs rounded-xl transition-all shadow-md shadow-emerald-500/20";
                     approveBtn.textContent = "ยืนยันอนุมัติ";
                     rejectBtn.classList.add("hidden");
+                } else if (actionType === 'ยกเลิก') {
+                    rejectBtn.className = "flex-1 py-2.5 bg-slate-700 hover:bg-slate-800 text-white font-semibold text-xs rounded-xl transition-all shadow-md shadow-slate-500/20";
+                    rejectBtn.textContent = "ยืนยันยกเลิกใบลา";
+                    approveBtn.classList.add("hidden");
                 } else {
                     rejectBtn.className = "flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs rounded-xl transition-all shadow-md shadow-rose-500/20";
                     rejectBtn.textContent = "ยืนยันการปฏิเสธ";
@@ -26075,7 +26096,7 @@ async function loadAdminEmployees() {
                     return withSubmitLock("adminDecision", async () => {
                         try {
                             // ⚡ Direct Supabase Sync for LEAVE (Instant UI response <100ms)
-                            if (type === 'leave' && supabaseClient) {
+                            if (type === 'leave' && approvedStatus !== 'ยกเลิก' && supabaseClient) {
                                 try {
                                     const docId = data["เลขที่เอกสาร"];
                                     if (docId) {
@@ -26404,8 +26425,12 @@ async function loadAdminEmployees() {
                         }
                     }, {
                         buttonId: action === 'อนุมัติแล้ว' ? "admin-decision-approve-btn" : "admin-decision-reject-btn",
-                        activeLabel: action === 'อนุมัติแล้ว' ? "ยืนยันอนุมัติ" : "ยืนยันการปฏิเสธ",
-                        loadingLabel: action === 'อนุมัติแล้ว' ? "กำลังอนุมัติ…" : "กำลังปฏิเสธ…"
+                        activeLabel: action === 'อนุมัติแล้ว'
+                            ? "ยืนยันอนุมัติ"
+                            : (action === 'ยกเลิก' ? "ยืนยันยกเลิกใบลา" : "ยืนยันการปฏิเสธ"),
+                        loadingLabel: action === 'อนุมัติแล้ว'
+                            ? "กำลังอนุมัติ…"
+                            : (action === 'ยกเลิก' ? "กำลังยกเลิกใบลา…" : "กำลังปฏิเสธ…")
                     });
                 }
             }
