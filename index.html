@@ -4356,7 +4356,7 @@
                                 </button>
                             </div>
                         </div>
-                        <div id="dash-attendance-history-list" class="flex flex-col gap-2 flex-1 min-h-0 max-h-[380px] lg:max-h-none overflow-y-auto pr-1" aria-live="polite">
+                        <div id="dash-attendance-history-list" class="flex-1 min-h-0 max-h-[360px] lg:max-h-none overflow-y-auto" aria-live="polite">
                             <div class="py-8 text-center text-slate-400 text-xs italic">กำลังโหลดประวัติการลงเวลา…</div>
                         </div>
                         <p id="dash-attendance-history-updated" class="text-[10px] text-slate-400 text-right mt-2"></p>
@@ -4499,7 +4499,7 @@
                                     <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>ขาด</span>
                                 </div>
                             </div>
-                            <div style="height:165px"><canvas id="chart-attendance-trend"></canvas></div>
+                            <div class="relative" style="height:200px"><canvas id="chart-attendance-trend"></canvas></div>
                         </div>
                     </div>
 
@@ -19164,7 +19164,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                             const match = String(value || '').match(/\d{2}:\d{2}/);
                             return match ? match[0] : '--:--';
                         };
-                        listEl.innerHTML = presentRecords.map(record => {
+                        const rows = presentRecords.map((record, idx) => {
                             const empId = String(record.emp_id || '').trim();
                             const empUpper = empId.toUpperCase();
                             const employee = Array.isArray(adminEmployeesList)
@@ -19176,31 +19176,33 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                                 || 'ไม่ทราบพนักงาน';
                             const hasClockOut = Boolean(record.time_out);
                             const badgeClass = hasClockOut
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-amber-50 text-amber-700 border-amber-200';
-                            const badgeText = hasClockOut ? 'ลงเวลาออกแล้ว' : 'รอลงเวลาออก';
-
-                            return `
-                                <article class="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5">
-                                    <div class="flex items-center justify-between gap-2">
-                                        <div class="min-w-0">
-                                            <p class="text-xs font-bold text-slate-800 truncate">${escapeHtml(empName)}</p>
-                                            <p class="text-[10px] text-slate-400">รหัส ${escapeHtml(empId || '-')}</p>
-                                        </div>
-                                        <span class="shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-bold ${badgeClass}">${badgeText}</span>
-                                    </div>
-                                    <div class="grid grid-cols-2 gap-2 mt-2">
-                                        <div class="rounded-lg bg-white border border-slate-100 px-2.5 py-1.5">
-                                            <p class="text-[9px] text-slate-400 font-semibold">เวลาเข้า</p>
-                                            <p class="text-xs text-slate-700 font-bold font-mono">${displayTime(record.time_in)}</p>
-                                        </div>
-                                        <div class="rounded-lg bg-white border border-slate-100 px-2.5 py-1.5">
-                                            <p class="text-[9px] text-slate-400 font-semibold">เวลาออก</p>
-                                            <p class="text-xs text-slate-700 font-bold font-mono">${displayTime(record.time_out)}</p>
-                                        </div>
-                                    </div>
-                                </article>`;
+                                ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                                : 'text-amber-700 bg-amber-50 border-amber-200';
+                            const badgeText = hasClockOut ? 'ออกแล้ว' : 'ยังอยู่';
+                            const rowBg = idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60';
+                            return `<tr class="${rowBg} hover:bg-brand-sky/40 transition-colors">
+                                <td class="px-2.5 py-1.5 text-[10px] text-slate-500 font-mono">${escapeHtml(empId || '-')}</td>
+                                <td class="px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 max-w-[120px] truncate" title="${escapeHtml(empName)}">${escapeHtml(empName)}</td>
+                                <td class="px-2.5 py-1.5 text-center font-mono text-[11px] text-slate-700">${displayTime(record.time_in)}</td>
+                                <td class="px-2.5 py-1.5 text-center font-mono text-[11px] text-slate-700">${displayTime(record.time_out)}</td>
+                                <td class="px-2.5 py-1.5 text-center">
+                                    <span class="rounded-full border px-2 py-0.5 text-[9px] font-bold ${badgeClass}">${badgeText}</span>
+                                </td>
+                            </tr>`;
                         }).join('');
+                        listEl.innerHTML = `
+                            <table class="w-full text-left border-collapse">
+                                <thead class="sticky top-0 z-10">
+                                    <tr class="bg-slate-100 text-slate-500 text-[9px] font-bold uppercase tracking-wide">
+                                        <th class="px-2.5 py-1.5 rounded-tl-lg">รหัส</th>
+                                        <th class="px-2.5 py-1.5">ชื่อพนักงาน</th>
+                                        <th class="px-2.5 py-1.5 text-center">เข้า</th>
+                                        <th class="px-2.5 py-1.5 text-center">ออก</th>
+                                        <th class="px-2.5 py-1.5 text-center rounded-tr-lg">สถานะ</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">${rows}</tbody>
+                            </table>`;
                     }
                     if (updatedEl) {
                         updatedEl.textContent = `อัปเดตล่าสุด ${new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}`;
