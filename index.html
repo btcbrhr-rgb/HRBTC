@@ -2629,6 +2629,19 @@
                         <span class="text-xs text-slate-400" id="calendar-records-count">0 รายการ</span>
                     </div>
 
+                    <!-- Lock Status: ห้ามขอแก้ไขเวลาหลังวันที่ 27 -->
+                    <div id="time-correction-cutoff-alert" class="hidden bg-rose-50 border border-rose-200 rounded-2xl px-4 py-3">
+                        <div class="flex items-start gap-3">
+                            <div class="w-9 h-9 rounded-xl bg-rose-100 flex items-center justify-center shrink-0">
+                                <i class="fa-solid fa-lock text-rose-500 text-sm"></i>
+                            </div>
+                            <div class="flex-1">
+                                <p class="text-xs font-bold text-rose-800">ปิดรับคำขอแก้ไขเวลาผ่านระบบ (หลังวันที่ 27)</p>
+                                <p class="text-[11px] text-rose-700 mt-0.5">หลังวันที่ 27 ของเดือนแล้ว ห้ามขอแก้ไขเวลาผ่านระบบ กรุณาแจ้งฝ่ายบุคคลเท่านั้น</p>
+                            </div>
+                        </div>
+                    </div>
+
                     <div id="calendar-days-list" class="space-y-3">
                         <!-- โหลดรายการวันจากชีตเวลางานที่นี่ -->
                     </div>
@@ -15925,10 +15938,21 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
             }
 
+            function isTimeCorrectionCutoffPassed() {
+                try {
+                    const thaiDay = parseInt(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Bangkok', day: 'numeric' }).format(new Date()), 10);
+                    if (!isNaN(thaiDay)) return thaiDay > 27;
+                } catch (e) {}
+                return new Date().getDate() > 27;
+            }
+
             function displayCalendarDays(records) {
                 const container = document.getElementById("calendar-days-list");
                 container.innerHTML = "";
                 document.getElementById("calendar-records-count").textContent = `${records.length} วัน`;
+                const isCorrectionCutoff = isTimeCorrectionCutoffPassed();
+                const cutoffAlertEl = document.getElementById("time-correction-cutoff-alert");
+                if (cutoffAlertEl) cutoffAlertEl.classList.toggle("hidden", !isCorrectionCutoff);
 
                 if (records.length === 0) {
                     container.innerHTML = `
@@ -16024,10 +16048,12 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     const correctionLabel = hasCorrection ? `
             <p class="text-[10px] text-slate-500">คำขอแก้ไข: <span class="font-semibold ${correctionStatus === 'อนุมัติแล้ว' ? 'text-emerald-700' : correctionStatus === 'รออนุมัติ' ? 'text-amber-700' : 'text-rose-700'}">${correctionStatus}</span></p>` : '';
                     
-                    // ปุ่มขอแก้ไขเวลา (ซ่อนสำหรับวันลา)
+                    // ปุ่มขอแก้ไขเวลา (ซ่อนสำหรับวันลา, ล็อกหลังวันที่ 27 ให้แจ้งฝ่ายบุคคลเท่านั้น)
                     const requestButtonHtml = isLeaveDay ? '' : (hasCorrection
                         ? `<button disabled class="btn-press text-[10px] text-slate-400 font-semibold bg-slate-100 border border-slate-200 px-2 py-1 rounded-md flex items-center gap-1 transition-all cursor-not-allowed"><i class="fa-solid fa-user-pen"></i> ติดต่อฝ่ายบุคคล</button>`
-                        : `<button onclick="openCorrectionModal('${dateStr}')" class="btn-press text-[10px] text-blue-600 font-semibold bg-blue-50/70 hover:bg-blue-50 px-2 py-1 rounded-md flex items-center gap-1 transition-all"><i class="fa-solid fa-user-pen"></i> ขอแก้ไขเวลา</button>`);
+                        : (isCorrectionCutoff
+                            ? `<button disabled title="หลังวันที่ 27 ของเดือนแล้ว กรุณาแจ้งฝ่ายบุคคลเท่านั้น" class="btn-press text-[10px] text-rose-600 font-semibold bg-rose-50 border border-rose-200 px-2 py-1 rounded-md flex items-center gap-1 transition-all cursor-not-allowed"><i class="fa-solid fa-lock"></i> แจ้งฝ่ายบุคคลเท่านั้น</button>`
+                            : `<button onclick="openCorrectionModal('${dateStr}')" class="btn-press text-[10px] text-blue-600 font-semibold bg-blue-50/70 hover:bg-blue-50 px-2 py-1 rounded-md flex items-center gap-1 transition-all"><i class="fa-solid fa-user-pen"></i> ขอแก้ไขเวลา</button>`));
                     
                     let cardBorderClass = 'border border-slate-100';
                     if (status === 'สาย' || status === 'มาสาย') cardBorderClass = 'border-2 border-amber-300';
@@ -17578,6 +17604,11 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
             // --- หน้าต่างขอแก้ไขเวลา ---
             async function openCorrectionModal(dateStr) {
+                if (isTimeCorrectionCutoffPassed()) {
+                    showToast("🔒 หลังวันที่ 27 ของเดือนแล้ว ห้ามขอแก้ไขเวลาผ่านระบบ กรุณาแจ้งฝ่ายบุคคลเท่านั้น", "warning");
+                    closeCorrectionModal();
+                    return;
+                }
                 document.getElementById("correction-date").value = dateStr;
                 document.getElementById("correction-date-display").textContent = formatThaiDate(dateStr);
 
@@ -17645,6 +17676,12 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
             async function submitTimeCorrection(e) {
                 e.preventDefault();
+
+                if (isTimeCorrectionCutoffPassed()) {
+                    showToast("🔒 หลังวันที่ 27 ของเดือนแล้ว ห้ามขอแก้ไขเวลาผ่านระบบ กรุณาแจ้งฝ่ายบุคคลเท่านั้น", "error");
+                    closeCorrectionModal();
+                    return;
+                }
 
                 const date = document.getElementById("correction-date").value;
                 const inNew = document.getElementById("correction-time-in").value;
@@ -29053,6 +29090,7 @@ function closeEmployeeModal() {
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
                                 action: 'submitTimeCorrection',
+                                sessionToken: sessionToken || undefined,
                                 empId: empId,
                                 date: date,
                                 timeInNew: timeInNew,
