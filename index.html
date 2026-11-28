@@ -5999,6 +5999,31 @@
                                         </div>
                                     </div>
 
+                                    <!-- แถบสลับมุมมองตาราง Matrix 4 แท็บ -->
+                                    <div id="matrix-view-mode-bar" class="px-4 py-2 border-b border-slate-100 bg-white flex flex-wrap items-center justify-between gap-2 no-print">
+                                        <div id="matrix-view-mode-tabs" class="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1" role="tablist" aria-label="มุมมองตารางรวมรอบเดือน">
+                                            <button type="button" role="tab" data-matrix-mode="work" onclick="setMatrixViewMode('work')" aria-selected="true"
+                                                class="matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 bg-brand-deep text-white shadow-sm">
+                                                <i class="fa-solid fa-calendar-check"></i><span>วันทำงาน (ภาพรวม)</span>
+                                            </button>
+                                            <button type="button" role="tab" data-matrix-mode="ot" onclick="setMatrixViewMode('ot')" aria-selected="false"
+                                                class="matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all flex items-center gap-1.5 text-slate-600 hover:bg-white/70 hover:text-slate-900">
+                                                <i class="fa-solid fa-clock text-sky-600"></i><span>OT (ชม.)</span>
+                                            </button>
+                                            <button type="button" role="tab" data-matrix-mode="food" onclick="setMatrixViewMode('food')" aria-selected="false"
+                                                class="matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all flex items-center gap-1.5 text-slate-600 hover:bg-white/70 hover:text-slate-900">
+                                                <i class="fa-solid fa-utensils text-emerald-600"></i><span>ค่าข้าว (บาท)</span>
+                                            </button>
+                                            <button type="button" role="tab" data-matrix-mode="trip" onclick="setMatrixViewMode('trip')" aria-selected="false"
+                                                class="matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all flex items-center gap-1.5 text-slate-600 hover:bg-white/70 hover:text-slate-900">
+                                                <i class="fa-solid fa-route text-indigo-600"></i><span>เบี้ยเที่ยว (บาท)</span>
+                                            </button>
+                                        </div>
+                                        <span id="matrix-view-mode-hint" class="text-[11px] text-slate-500 font-medium">
+                                            <i class="fa-solid fa-circle-info text-brand-teal mr-1"></i>คลิกช่องวันทำงานเพื่อเปิดแก้ไขสถานะและเวลาแบบเต็ม
+                                        </span>
+                                    </div>
+
                                     <!-- Matrix Legend Bar (filled by renderSummaryMatrix) -->
                                     <div class="matrix-legend-bar px-4 py-2.5 border-b border-slate-100 bg-slate-50/80 flex flex-wrap items-center gap-x-3.5 gap-y-2 text-[11px] text-slate-600 no-print"></div>
 
@@ -28842,13 +28867,22 @@ function closeEmployeeModal() {
                     const tbody = document.getElementById('yearly-attendance-body');
                     if (!tbody) return;
 
+                    const _resolveYearlyOt = r => {
+                        const rawOt = r['ชั่วโมง OT'] ?? r['ot_hours'] ?? r.otHours;
+                        const isManual = String(r.source || '').trim() === 'Admin Manual Edit';
+                        if (isManual && rawOt != null && rawOt !== '') return parseFloat(rawOt) || 0;
+                        const parsed = parseFloat(rawOt);
+                        if (Number.isFinite(parsed) && parsed > 0) return parsed;
+                        return _calcOtFromTimeOut(r['เวลาออก'] || r.time_out || r.timeOut || '') || 0;
+                    };
+
                     // อัปเดต summary 6 ช่องเดิม
                     let totalDays = 0, totalPresent = 0, totalLate = 0, totalAbsent = 0, totalLeave = 0, totalOT = 0;
                     records.forEach(r => {
                         const status = (r['สถานะสรุป'] || r['status'] || '').toString().trim();
                         const timeIn = r['เวลาเข้า'] || r['time_in'] || '';
                         const lateMin = _calcLateFromTimeIn(r['เวลาเข้า'] || r.time_in || '') || (parseInt(r['นาทีสาย'] || r['late_minutes'] || 0) || 0);
-                        const otHrs = _calcOtFromTimeOut(r['เวลาออก'] || r.time_out || '') || parseFloat(r['ชั่วโมง OT'] || r['ot_hours'] || 0) || 0;
+                        const otHrs = _resolveYearlyOt(r);
 
                         totalDays++;
                         if (status === 'ย' || status === 'นข') return;
@@ -28880,7 +28914,7 @@ function closeEmployeeModal() {
                         let timeOut = (r.time_out || r['เวลาออก'] || r.timeOut || '').toString().trim();
                         const status = (r.status || r['สถานะสรุป'] || r['สถานะ'] || '').toString().trim();
                         const late = _calcLateFromTimeIn(timeIn) || (parseInt(r.late_minutes || r['นาทีสาย'] || r.lateMinutes || 0) || 0);
-                        const ot = _calcOtFromTimeOut(timeOut) || (r.ot_hours != null ? r.ot_hours : (r['ชั่วโมง OT'] || r.otHours || 0));
+                        const ot = _resolveYearlyOt(r);
                         const project = (r.project_in || r.project || r['โครงการเข้า'] || r['โครงการ'] || '').toString().trim();
 
                         // ตรวจสอบว่ารายการนี้มีการขอแก้ไขเวลาหรือไม่
@@ -34029,20 +34063,29 @@ ${slip.textSample}
             const projectOut = (row['โครงการ (ออก)'] || row['โครงการออก'] || row.project_out || row['projectOut'] || '').toString().trim();
             const project = projectOut || projectIn || '';
 
+            const rawOtVal = row['ชั่วโมง OT'] ?? row['โอที(ชม.)'] ?? row['OT'] ?? row.ot_hours ?? row.ot;
+            const parsedRawOt = parseFloatOrZero(rawOtVal);
+            const isManualEdit = String(row.source || row['แหล่งข้อมูล'] || '').trim() === 'Admin Manual Edit';
+            const resolvedOt = (isManualEdit && rawOtVal != null && rawOtVal !== '')
+                ? parsedRawOt
+                : (parsedRawOt > 0 ? parsedRawOt : (_calcOtFromTimeOut(row['เวลาออก'] || row.timeOut || row.time_out || '') || 0));
+
             return {
                 empId,
                 date,
                 status: (row['สถานะสรุป'] || row['สถานะ'] || row.status || row.status_key || row['StatusKey'] || '').toString().trim() || 'W',
                 timeIn: (row['เวลาเข้า'] || row.timeIn || row.time_in || '').toString().trim(),
                 timeOut: (row['เวลาออก'] || row.timeOut || row.time_out || '').toString().trim(),
-                ot: _calcOtFromTimeOut(row['เวลาออก'] || row.timeOut || row.time_out || '') || parseFloatOrZero(row['ชั่วโมง OT'] || row['โอที(ชม.)'] || row['OT'] || row.ot) || 0,
+                ot: resolvedOt,
                 // ⚡ คำนวณ late จากเวลาเข้าจริง + settings เสมอ (ไม่เชื่อ DB value)
                 penalty: _calcLateFromTimeIn(row['เวลาเข้า'] || row.timeIn || row.time_in || '') || parseFloatOrZero(row['นาทีสาย'] || row['สาย(น.)'] || row.late_minutes || row.lateMinutes || row.late) || 0,
                 project,
                 food: parseFloatOrZero(row['ค่าข้าว'] || row['เบี้ยเลี้ยงอาหาร'] || row.food || row.meal || 0),
                 trip: parseFloatOrZero(row['ค่าเที่ยว'] || row['ค่ากะ'] || row.trip || row.transport || 0),
                 other: parseFloatOrZero(row['เบี้ยอื่นๆ'] || row['เงินเพิ่มอื่นๆ'] || row.otherAllowance || row.other || 0),
-                otherMemo: (row['หมายเหตุ'] || row['เหตุผล'] || row['otherMemo'] || row['note'] || '').toString().trim()
+                otherMemo: (row['หมายเหตุ'] || row['เหตุผล'] || row['otherMemo'] || row['note'] || row.notes || '').toString().trim(),
+                source: (row.source || row['แหล่งข้อมูล'] || '').toString().trim(),
+                _otManuallySet: isManualEdit
             };
         }
 
@@ -34387,8 +34430,10 @@ ${slip.textSample}
                                     food: parseFloat(raw.food_allowance) || 0,
                                     trip: parseFloat(raw.shift_allowance) || 0,
                                     other: parseFloat(raw.other_allowance) || 0,
+                                    otherMemo: (raw.notes || raw.other_memo || '').toString().trim(),
                                     project: rawProj,
-                                    source: raw.source || ''
+                                    source: raw.source || '',
+                                    _otManuallySet: String(raw.source || '').trim() === 'Admin Manual Edit'
                                 };
                                 if (!record.empId || !record.date) return;
                                 if (!attendanceData[record.date]) attendanceData[record.date] = {};
@@ -35390,11 +35435,343 @@ ${slip.textSample}
             }
         }
 
+        // ส่งคำขออัปเดตข้อมูลเวลางาน/เบี้ยเลี้ยงไปยัง Backend (ใช้ร่วมกันทั้ง Status Modal และ Matrix Inline Edit)
+        async function _postAttendanceRecordUpdate(payload) {
+            const response = await fetchWithTimeout(SERVER_API_URL, {
+                method: 'POST',
+                body: JSON.stringify(Object.assign({
+                    action: 'updateAttendanceRecord',
+                    adminId: currentEmployeeId
+                }, payload)),
+                timeout: 60000
+            });
+            if (!response || response.status !== 'success') {
+                throw new Error(response?.message || 'ระบบไม่ยืนยันการบันทึกข้อมูล');
+            }
+            return response;
+        }
+
+        // สถานะมุมมองตาราง Matrix ('work' | 'ot' | 'food' | 'trip') และการแก้ไขตรงในช่อง
+        let matrixViewMode = 'work';
+        let _matrixInlineNeedsRerender = false;
+        const _matrixInlineSavingKeys = new Set();
+
+        const MATRIX_VIEW_CONFIG = {
+            work: {
+                label: 'วันทำงาน (ภาพรวม)',
+                field: null,
+                hint: 'คลิกช่องวันทำงานเพื่อเปิดแก้ไขสถานะและเวลาแบบเต็ม'
+            },
+            ot: {
+                label: 'OT (ชม.)',
+                field: 'ot',
+                step: '0.5',
+                min: 0,
+                max: 24,
+                unit: 'ชม.',
+                summaryLabel: 'OT (ชม.)',
+                pillActiveCls: 'bg-brand-sky text-brand-deep border-brand-sky2 font-extrabold shadow-2xs',
+                hint: 'คลิกช่องเพื่อแก้ชั่วโมง OT ตรงนี้ (คงเวลาออกเดิมไว้ • Enter/คลิกออก = บันทึก • วันว่าง/ขาดล็อกไว้)'
+            },
+            food: {
+                label: 'ค่าข้าว (บาท)',
+                field: 'food',
+                step: '10',
+                min: 0,
+                max: 99999,
+                unit: 'บ.',
+                summaryLabel: 'ค่าข้าว',
+                pillActiveCls: 'bg-emerald-50 text-emerald-700 border-emerald-200 font-extrabold shadow-2xs',
+                hint: 'คลิกช่องเพื่อแก้ค่าข้าวรายวันตรงนี้ (Enter/คลิกออก = บันทึกทันที • วันว่าง/ขาดล็อกไว้)'
+            },
+            trip: {
+                label: 'เบี้ยเที่ยว (บาท)',
+                field: 'trip',
+                step: '10',
+                min: 0,
+                max: 99999,
+                unit: 'บ.',
+                summaryLabel: 'ค่าเที่ยว',
+                pillActiveCls: 'bg-indigo-50 text-indigo-700 border-indigo-200 font-extrabold shadow-2xs',
+                hint: 'คลิกช่องเพื่อแก้เบี้ยเที่ยวรายวันตรงนี้ (Enter/คลิกออก = บันทึกทันที • วันว่าง/ขาดล็อกไว้)'
+            }
+        };
+
+        function setMatrixViewMode(mode) {
+            if (!MATRIX_VIEW_CONFIG[mode]) mode = 'work';
+            matrixViewMode = mode;
+
+            document.querySelectorAll('#matrix-view-mode-tabs button[data-matrix-mode]').forEach(btn => {
+                const isActive = btn.dataset.matrixMode === mode;
+                btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+                btn.className = isActive
+                    ? 'matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 bg-brand-deep text-white shadow-sm'
+                    : 'matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all flex items-center gap-1.5 text-slate-600 hover:bg-white/70 hover:text-slate-900';
+            });
+
+            const hintEl = document.getElementById('matrix-view-mode-hint');
+            if (hintEl) {
+                hintEl.innerHTML = `<i class="fa-solid fa-circle-info text-brand-teal mr-1"></i>${MATRIX_VIEW_CONFIG[mode].hint}`;
+            }
+
+            if (typeof renderSummaryMatrix === 'function') {
+                renderSummaryMatrix();
+            }
+        }
+
+        function _formatMatrixMetricVal(val, field) {
+            const num = parseFloat(val) || 0;
+            if (num <= 0) return '-';
+            if (field === 'ot') {
+                return Number.isInteger(num) ? String(num) : String(Number(num.toFixed(2)));
+            }
+            return Number.isInteger(num) ? num.toLocaleString('th-TH') : Number(num.toFixed(2)).toLocaleString('th-TH');
+        }
+
+        function getMatrixInlineEditability(emp, date, log) {
+            const rawRecord = attendanceData[date]?.[emp.id] || null;
+            if (!rawRecord) {
+                return {
+                    editable: false,
+                    lockType: log && log._isAbsent ? 'absent' : 'empty',
+                    reason: 'วันที่นี้ยังไม่มีบันทึกเวลาทำงาน (วันว่าง/หยุด/ขาด) กรุณาเปิดแก้สถานะในแท็บ "วันทำงาน (ภาพรวม)" ก่อน'
+                };
+            }
+            const norm = normalizeStatusCode(rawRecord.status);
+            const cat = getStatusCategory(rawRecord.status);
+            if (rawRecord._isAbsent || cat === 'absent' || cat === 'off') {
+                return {
+                    editable: false,
+                    lockType: 'absent',
+                    reason: 'วันที่นี้มีสถานะขาด/หยุด กรุณาแก้สถานะในแท็บ "วันทำงาน (ภาพรวม)" ก่อน'
+                };
+            }
+            if ((cat === 'off_paid' || ['B+', 'H+', 'S+', 'SM+', 'นข'].includes(norm)) && !rawRecord.timeIn && !rawRecord.timeOut) {
+                return {
+                    editable: false,
+                    lockType: 'off',
+                    reason: 'วันหยุด/วันลาที่ไม่ได้ลงเวลาทำงาน กรุณาเปิดแก้สถานะเป็นวันทำงานในแท็บ "วันทำงาน (ภาพรวม)" ก่อน'
+                };
+            }
+            if (activeProject !== 'all' && !isProjectMatch(rawRecord.project, activeProject)) {
+                return {
+                    editable: false,
+                    lockType: 'other_project',
+                    reason: `พนักงานปฏิบัติงานในโครงการ "${rawRecord.project || '-'}" ในวันนี้ กรุณาเลือกโครงการดังกล่าวหรือ "ทุกโครงการ" ก่อนแก้ไข`
+                };
+            }
+            return { editable: true, rawRecord };
+        }
+
+        function _buildMatrixMetricButtonHtml(emp, date, field, rawVal, cfg) {
+            const numVal = parseFloat(rawVal) || 0;
+            const displayVal = _formatMatrixMetricVal(numVal, field);
+            const pillCls = numVal > 0
+                ? cfg.pillActiveCls
+                : 'bg-white/75 text-slate-300 border border-dashed border-slate-200 hover:border-brand-teal hover:text-brand-teal hover:bg-brand-sky/25';
+
+            return `
+                <button type="button"
+                    class="flex min-h-7 w-full min-w-[30px] mx-auto items-center justify-center py-0.5 px-1 cursor-pointer group/cell rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-teal active:scale-95"
+                    aria-label="แก้ไข ${escapeHtml(cfg.label)} ${escapeHtml(emp.name)} วันที่ ${date}"
+                    data-matrix-inline="${field}"
+                    data-emp-id="${escapeHtml(emp.id)}"
+                    data-emp-name="${escapeHtml(emp.name)}"
+                    data-date="${date}"
+                    data-raw-val="${numVal}"
+                    title="คลิกเพื่อแก้ไข${cfg.label} (Enter/คลิกออก = บันทึกทันที)"
+                    onmouseenter="showMatrixTooltip(this, '${emp.id}', '${date}')"
+                    onmouseleave="hideMatrixTooltip()">
+                    <span class="inline-flex items-center justify-center min-w-[26px] h-[20px] px-1 text-[9.5px] leading-none rounded border ${pillCls} transition-all duration-150 group-hover/cell:scale-105 group-hover/cell:shadow-sm tabular-nums">
+                        ${displayVal}
+                    </span>
+                </button>
+            `;
+        }
+
+        function startMatrixInlineEdit(btn) {
+            const td = btn.closest('td');
+            const empId = btn.dataset.empId;
+            const empName = btn.dataset.empName || '';
+            const date = btn.dataset.date;
+            const field = btn.dataset.matrixInline;
+            const cfg = MATRIX_VIEW_CONFIG[matrixViewMode];
+            if (!td || !empId || !date || !cfg || cfg.field !== field) return;
+
+            const saveKey = `${empId}|${date}|${field}`;
+            if (_matrixInlineSavingKeys.has(saveKey)) {
+                showToast('กำลังบันทึกช่องนี้อยู่ กรุณารอสักครู่…', 'info');
+                return;
+            }
+
+            // ปิดช่องที่อาจเปิดอยู่ก่อนหน้า (ให้ blur บันทึกก่อนถ้ามี)
+            const prevInput = document.querySelector('#admin-matrix-table-container input[data-matrix-inline-input]');
+            if (prevInput && prevInput.closest('td') !== td) {
+                prevInput.blur();
+            }
+
+            const emp = employees.find(e => e.id === empId) || { id: empId, name: empName };
+            const log = attendanceData[date]?.[empId];
+            const check = getMatrixInlineEditability(emp, date, log);
+            if (!check.editable) {
+                showToast(check.reason, 'warning');
+                return;
+            }
+
+            clearTimeout(_matrixTooltipTimer);
+            hideMatrixTooltip();
+
+            const oldVal = parseFloat(log[field] || 0) || 0;
+            const origHtml = td.innerHTML;
+
+            td.innerHTML = `
+                <input type="number"
+                    data-matrix-inline-input="1"
+                    step="${cfg.step}"
+                    min="${cfg.min}"
+                    max="${cfg.max}"
+                    value="${oldVal}"
+                    aria-label="กรอก ${escapeHtml(cfg.label)} วันที่ ${date}"
+                    class="w-11 h-6 px-1 text-center text-[10px] font-bold text-slate-800 bg-white border-2 border-brand-teal rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-teal/25 tabular-nums">
+            `;
+
+            const inputEl = td.querySelector('input[data-matrix-inline-input]');
+            if (!inputEl) return;
+            inputEl.focus();
+            inputEl.select();
+
+            const restoreOriginal = () => {
+                if (td.isConnected) td.innerHTML = origHtml;
+                if (_matrixInlineNeedsRerender && !document.querySelector('#admin-matrix-table-container input[data-matrix-inline-input]') && _matrixInlineSavingKeys.size === 0) {
+                    _matrixInlineNeedsRerender = false;
+                    renderSummaryMatrix();
+                }
+            };
+
+            inputEl.addEventListener('keydown', e => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitMatrixInlineEdit(td, emp, date, field, oldVal, inputEl, restoreOriginal);
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    inputEl._settled = true;
+                    restoreOriginal();
+                }
+            });
+
+            inputEl.addEventListener('blur', () => {
+                commitMatrixInlineEdit(td, emp, date, field, oldVal, inputEl, restoreOriginal);
+            });
+        }
+
+        async function commitMatrixInlineEdit(td, emp, date, field, oldVal, inputEl, restoreOriginal) {
+            if (!inputEl || inputEl._settled) return;
+            inputEl._settled = true;
+
+            const cfg = Object.values(MATRIX_VIEW_CONFIG).find(c => c.field === field);
+            const rawStr = (inputEl.value || '').trim();
+            const parsed = rawStr === '' ? 0 : parseFloat(rawStr);
+            const maxLimit = (cfg && cfg.max != null) ? cfg.max : 99999;
+
+            if (isNaN(parsed) || parsed < 0 || parsed > maxLimit) {
+                showToast(`กรุณากรอกค่า ${cfg ? cfg.label : field} ให้ถูกต้อง (0 - ${maxLimit})`, 'warning');
+                restoreOriginal();
+                return;
+            }
+
+            const newVal = Math.round(parsed * 100) / 100;
+            if (Math.abs(newVal - oldVal) < 0.0001) {
+                restoreOriginal();
+                return;
+            }
+
+            const rec = attendanceData[date]?.[emp.id];
+            if (!rec) {
+                showToast('ไม่พบข้อมูลวันทำงานดังกล่าว กรุณาซิงค์ข้อมูลใหม่', 'error');
+                restoreOriginal();
+                return;
+            }
+
+            const saveKey = `${emp.id}|${date}|${field}`;
+            _matrixInlineSavingKeys.add(saveKey);
+            if (td.isConnected) {
+                td.innerHTML = `<div class="flex min-h-7 items-center justify-center" title="กำลังบันทึก…"><i class="fa-solid fa-spinner fa-spin text-brand-teal text-[10px]"></i></div>`;
+            }
+
+            const statusKey = normalizeStatusCode(rec.status) || rec.status || 'W';
+            const nextOt = field === 'ot' ? newVal : (parseFloat(rec.ot || 0) || 0);
+            const nextFood = field === 'food' ? newVal : (parseFloat(rec.food || 0) || 0);
+            const nextTrip = field === 'trip' ? newVal : (parseFloat(rec.trip || 0) || 0);
+            const nextOther = parseFloat(rec.other || 0) || 0;
+
+            try {
+                await _postAttendanceRecordUpdate({
+                    empId: emp.id,
+                    date,
+                    statusKey,
+                    statusSum: GLOBAL_STATUS[statusKey]?.label || rec.status || statusKey,
+                    timeIn: rec.timeIn || '',
+                    timeOut: rec.timeOut || '', // คงเวลาออกงานเดิมไว้ตามเงื่อนไข
+                    lateMinutes: parseInt(rec.penalty ?? rec.late ?? 0, 10) || 0,
+                    otHours: nextOt,
+                    foodAllowance: nextFood,
+                    shiftAllowance: nextTrip,
+                    otherAllowance: nextOther,
+                    otherMemo: rec.otherMemo || '',
+                    project: rec.project || ''
+                });
+
+                rec[field] = newVal;
+                rec.source = 'Admin Manual Edit';
+                if (field === 'ot') rec._otManuallySet = true;
+
+                if (date === selectedDateStr && activeTab === 'daily') {
+                    renderDailyTable();
+                }
+
+                const hasOpenOtherInput = !!document.querySelector('#admin-matrix-table-container input[data-matrix-inline-input]');
+                if (hasOpenOtherInput) {
+                    if (td.isConnected && cfg) {
+                        td.innerHTML = _buildMatrixMetricButtonHtml(emp, date, field, newVal, cfg);
+                    }
+                    _matrixInlineNeedsRerender = true;
+                } else {
+                    _matrixInlineNeedsRerender = false;
+                    await renderSummaryMatrix();
+                }
+                showToast(`บันทึก${cfg ? cfg.label : field} (${emp.name} · ${date}) เป็น ${newVal} แล้ว`, 'success');
+            } catch (err) {
+                console.error('[commitMatrixInlineEdit] Save failed:', err);
+                showToast(`❌ บันทึกไม่สำเร็จ: ${err.message || err}`, 'error');
+                restoreOriginal();
+            } finally {
+                _matrixInlineSavingKeys.delete(saveKey);
+                if (_matrixInlineNeedsRerender && _matrixInlineSavingKeys.size === 0 && !document.querySelector('#admin-matrix-table-container input[data-matrix-inline-input]')) {
+                    _matrixInlineNeedsRerender = false;
+                    renderSummaryMatrix();
+                }
+            }
+        }
+
         document.addEventListener('click', event => {
-            const target = event.target instanceof Element ? event.target.closest('button[data-matrix-edit]') : null;
-            if (!target) return;
-            event.preventDefault();
-            openMatrixStatusModal(target.dataset.empId, target.dataset.date);
+            if (!(event.target instanceof Element)) return;
+            const editBtn = event.target.closest('button[data-matrix-edit]');
+            if (editBtn) {
+                event.preventDefault();
+                openMatrixStatusModal(editBtn.dataset.empId, editBtn.dataset.date);
+                return;
+            }
+            const inlineBtn = event.target.closest('button[data-matrix-inline]');
+            if (inlineBtn) {
+                event.preventDefault();
+                startMatrixInlineEdit(inlineBtn);
+                return;
+            }
+            const lockedBtn = event.target.closest('button[data-matrix-locked]');
+            if (lockedBtn) {
+                event.preventDefault();
+                showToast(lockedBtn.dataset.lockReason || 'ช่องนี้ถูกล็อก กรุณาแก้ไขสถานะในแท็บ "วันทำงาน (ภาพรวม)" ก่อน', 'warning');
+            }
         }, true);
 
         // ═══════════════════════════════════════════════════════════════════════
@@ -35568,10 +35945,15 @@ ${slip.textSample}
 
             _elValue('modalTimeIn', log.timeIn);
             _elValue('modalTimeOut', log.timeOut);
-            // ⚡ คำนวณ late/OT จากเวลาจริง + settings แทนอ่านจาก DB (กันค่าเพี้ยน)
+            // ⚡ ใช้ค่า OT ที่ Admin เคยแก้ไว้ก่อน ถ้าไม่มีจึงคำนวณจากเวลาออกจริง
             const _modalLate = log.timeIn ? _calcLateFromTimeIn(log.timeIn) : 0;
             const _modalOt = log.timeOut ? _calcOtFromTimeOut(log.timeOut) : 0;
-            _elValue('modalOtHours', _modalOt || log.ot || 0);
+            const _hasManualOt = !!(log._otManuallySet || String(log.source || '').includes('Admin'));
+            const _storedOt = (log.ot !== undefined && log.ot !== null && log.ot !== '') ? parseFloat(log.ot) : NaN;
+            const _displayOt = _hasManualOt && !isNaN(_storedOt)
+                ? _storedOt
+                : (!isNaN(_storedOt) && _storedOt > 0 ? _storedOt : (_modalOt || 0));
+            _elValue('modalOtHours', _displayOt);
             _elValue('modalLateMinutes', _modalLate || log.penalty || 0);
             _elValue('modalStatusFood', log.food || 0);
             _elValue('modalStatusTrip', log.trip || 0);
@@ -35748,30 +36130,21 @@ ${slip.textSample}
             }
 
             try {
-                const response = await fetchWithTimeout(SERVER_API_URL, {
-                    method: 'POST',
-                    body: JSON.stringify({
-                        action: 'updateAttendanceRecord',
-                        adminId: currentEmployeeId,
-                        empId: selectedEmpId,
-                        date: selectedDateStr,
-                        statusKey,
-                        statusSum: GLOBAL_STATUS[statusKey]?.label || statusKey,
-                        timeIn,
-                        timeOut,
-                        lateMinutes: penalty,
-                        otHours: ot,
-                        foodAllowance: food,
-                        shiftAllowance: trip,
-                        otherAllowance: other,
-                        otherMemo,
-                        project: selectedWorkingProject
-                    }),
-                    timeout: 60000
+                await _postAttendanceRecordUpdate({
+                    empId: selectedEmpId,
+                    date: selectedDateStr,
+                    statusKey,
+                    statusSum: GLOBAL_STATUS[statusKey]?.label || statusKey,
+                    timeIn,
+                    timeOut,
+                    lateMinutes: penalty,
+                    otHours: ot,
+                    foodAllowance: food,
+                    shiftAllowance: trip,
+                    otherAllowance: other,
+                    otherMemo,
+                    project: selectedWorkingProject
                 });
-                if (!response || response.status !== 'success') {
-                    throw new Error(response?.message || 'ระบบไม่ยืนยันการบันทึกข้อมูล');
-                }
             } catch (error) {
                 showToast(`❌ บันทึกข้อมูลไม่สำเร็จ: ${error.message || error}`, 'error');
                 if (saveButton) {
@@ -35785,6 +36158,8 @@ ${slip.textSample}
             attendanceData[selectedDateStr][selectedEmpId].timeIn = timeIn;
             attendanceData[selectedDateStr][selectedEmpId].timeOut = timeOut;
             attendanceData[selectedDateStr][selectedEmpId].ot = ot;
+            attendanceData[selectedDateStr][selectedEmpId]._otManuallySet = true;
+            attendanceData[selectedDateStr][selectedEmpId].source = 'Admin Manual Edit';
             attendanceData[selectedDateStr][selectedEmpId].penalty = penalty;
             attendanceData[selectedDateStr][selectedEmpId].project = selectedWorkingProject;
             attendanceData[selectedDateStr][selectedEmpId].food = food;
@@ -35935,6 +36310,13 @@ ${slip.textSample}
                 return;
             }
 
+            const modeCfg = MATRIX_VIEW_CONFIG[matrixViewMode] || MATRIX_VIEW_CONFIG.work;
+            const isMetricMode = !!modeCfg.field;
+            const dateColWidthStyle = isMetricMode ? 'min-width:34px;max-width:44px;' : 'min-width:22px;max-width:24px;';
+            const matrixWrapEl = document.getElementById('matrix-table-wrap');
+            const prevScrollLeft = matrixWrapEl ? matrixWrapEl.scrollLeft : 0;
+            const prevScrollTop = matrixWrapEl ? matrixWrapEl.scrollTop : 0;
+
             // ไฮไลต์คอลัมน์วันที่ปัจจุบัน
             const _now = new Date();
             const todayStr = _now.getFullYear() + '-' + String(_now.getMonth() + 1).padStart(2, '0') + '-' + String(_now.getDate()).padStart(2, '0');
@@ -35978,14 +36360,24 @@ ${slip.textSample}
             ];
 
             // ── Build legend bar (outside the scroll wrap, filled for every matrix container) ──
-            const legendHtml = `
+            const monthBadgesHtml = monthGroups.map((g, gi) => {
+                const c = monthColors[gi % monthColors.length];
+                const start = dateMeta[g.startIdx];
+                const end = dateMeta[g.endIdx];
+                return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded ${c.group} font-bold"><i class="fa-solid fa-calendar-days text-[10px]"></i> ${start.monthShort} (${start.dayNum}-${end.dayNum})</span>`;
+            }).join('');
+
+            const legendHtml = isMetricMode ? `
+                    <span class="font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5"><i class="fa-solid fa-pen-to-square text-brand-teal"></i> โหมดแก้ไข ${escapeHtml(modeCfg.label)}:</span>
+                    ${monthBadgesHtml}
+                    <span class="text-slate-300">|</span>
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded border ${modeCfg.pillActiveCls}">ตัวเลข = มียอดที่บันทึกไว้ (คลิกเพื่อแก้ไข)</span>
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white text-slate-500 border border-dashed border-slate-300 font-semibold">- = วันทำงานยอด 0 (คลิกเพื่อเพิ่มได้)</span>
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 font-semibold"><i class="fa-solid fa-lock text-[9px]"></i> วันว่าง/ขาด/หยุด (ล็อกไว้ ต้องแก้สถานะก่อน)</span>
+                    ${modeCfg.field === 'ot' ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold"><i class="fa-solid fa-clock text-[10px]"></i> แก้เฉพาะชั่วโมง OT โดยคงเวลาออกงานเดิม</span>` : ''}
+            ` : `
                     <span class="font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5"><i class="fa-solid fa-bookmark text-brand-teal"></i> สัญลักษณ์:</span>
-                    ${monthGroups.map((g, gi) => {
-                        const c = monthColors[gi % monthColors.length];
-                        const start = dateMeta[g.startIdx];
-                        const end = dateMeta[g.endIdx];
-                        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded ${c.group} font-bold"><i class="fa-solid fa-calendar-days text-[10px]"></i> ${start.monthShort} (${start.dayNum}-${end.dayNum})</span>`;
-                    }).join('')}
+                    ${monthBadgesHtml}
                     <span class="text-slate-300">|</span>
                     <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-green-50 text-green-700 border border-green-200 font-bold"><i class="fa-solid fa-check text-[10px]"></i> W ทำงาน</span>
                     <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">L สาย</span>
@@ -36034,7 +36426,7 @@ ${slip.textSample}
                 const span = g.endIdx - g.startIdx + 1;
                 groupHtml += `
                     <th colspan="${span}" class="py-2 px-1 text-center font-semibold uppercase tracking-wide border-r border-b border-slate-200 ${gi % 2 === 0 ? 'bg-slate-50 text-slate-700' : 'bg-slate-100 text-slate-700'} text-[10px]">
-                        <i class="fa-regular fa-calendar-days mr-1"></i> ${start.monthFull} ${start.buddhistYear} (${start.dayNum}-${end.dayNum})
+                        <i class="fa-regular fa-calendar-days mr-1"></i> ${start.monthFull} ${start.buddhistYear} (${start.dayNum}-${end.dayNum})${isMetricMode ? ` · ${escapeHtml(modeCfg.label)}` : ''}
                     </th>`;
             });
 
@@ -36055,29 +36447,38 @@ ${slip.textSample}
                         ? 'bg-rose-50 text-rose-600 border-slate-200'
                         : (m.monthIdx % 2 === 0 ? 'bg-slate-50 text-slate-600 border-slate-200' : 'bg-slate-100 text-slate-600 border-slate-200'));
                 subHtml += `
-                    <th class="py-0.5 px-px text-center border-r border-b ${sun}" style="min-width:22px;max-width:24px;">
+                    <th class="py-0.5 px-px text-center border-r border-b ${sun}" style="${dateColWidthStyle}">
                         <div class="font-mono text-[9px] font-bold leading-none">${m.dayNum}</div>
                         <div class="text-[7px] font-medium opacity-75 mt-px">${m.dayName}</div>
                     </th>`;
             });
 
             const statLabels = [
-                { t: 'มา (วัน)',  cls: 'text-emerald-600' },
-                { t: 'สาย (วัน)', cls: 'text-amber-600' },
-                { t: 'สาย (น.)',  cls: 'text-amber-600' },
-                { t: 'ขาด (วัน)', cls: 'text-rose-600' },
-                { t: 'OT (ชม.)',  cls: 'text-sky-700' }
+                { t: 'มา (วัน)',  cls: 'text-emerald-600', key: 'work' },
+                { t: 'สาย (วัน)', cls: 'text-amber-600', key: 'late_d' },
+                { t: 'สาย (น.)',  cls: 'text-amber-600', key: 'late_m' },
+                { t: 'ขาด (วัน)', cls: 'text-rose-600', key: 'absent' },
+                { t: 'OT (ชม.)',  cls: 'text-sky-700', key: 'ot' }
             ];
             statLabels.forEach((s, i) => {
+                const hl = (matrixViewMode === 'ot' && s.key === 'ot') ? 'bg-brand-sky text-brand-deep ring-1 ring-inset ring-brand-sky2' : 'bg-slate-100';
                 subHtml += `
-                    <th class="py-1 px-0.5 min-w-[42px] text-center font-bold text-[9px] border-r border-b border-slate-200 ${s.cls} bg-slate-100 ${i === 0 ? 'border-l-2 border-l-slate-400' : ''}">${s.t}</th>`;
+                    <th class="py-1 px-0.5 min-w-[42px] text-center font-bold text-[9px] border-r border-b border-slate-200 ${s.cls} ${hl} ${i === 0 ? 'border-l-2 border-l-slate-400' : ''}">${s.t}</th>`;
             });
 
-            const allowLabels = ['ค่าข้าว', 'ค่าเที่ยว', 'ค่าอื่นๆ', 'รวม'];
-            allowLabels.forEach((t, i) => {
+            const allowLabels = [
+                { t: 'ค่าข้าว', key: 'food' },
+                { t: 'ค่าเที่ยว', key: 'trip' },
+                { t: 'ค่าอื่นๆ', key: 'other' },
+                { t: 'รวม', key: 'total' }
+            ];
+            allowLabels.forEach((item, i) => {
                 const last = i === allowLabels.length - 1;
+                const hl = (matrixViewMode === item.key)
+                    ? 'bg-emerald-200/80 text-emerald-950 ring-1 ring-inset ring-emerald-400'
+                    : (last ? 'bg-emerald-100 text-emerald-900' : 'bg-emerald-50 text-emerald-800');
                 subHtml += `
-                    <th class="py-1 px-1 min-w-[50px] text-right font-bold text-[9px] border-r border-b border-slate-200 ${last ? 'bg-emerald-100 text-emerald-900' : 'bg-emerald-50 text-emerald-800'} ${i === 0 ? 'border-l-2 border-l-slate-400' : ''}">${t}</th>`;
+                    <th class="py-1 px-1 min-w-[50px] text-right font-bold text-[9px] border-r border-b border-slate-200 ${hl} ${i === 0 ? 'border-l-2 border-l-slate-400' : ''}">${item.t}</th>`;
             });
             ['กองทุนสงเคราะห์*', 'ประกันสังคม*', 'เบิกสำรอง*'].forEach((t, i) => {
                 const tip = i === 0 ? 'ใช้ค่าจ้างที่ Matrix คำนวณรวม OT ไม่มีขั้นต่ำ/เพดาน' : i === 1 ? 'คำนวณจากเงินเดือนฐานรายเดือน ไม่รวม OT/เบี้ยเลี้ยง' : 'ยอดเบิกเงินสำรองที่อนุมัติแล้วในรอบบัญชี';
@@ -36110,6 +36511,7 @@ ${slip.textSample}
             let sumGrandEwfEstimate = 0;
             let sumGrandSsoEstimate = 0;
             let sumGrandAdvanceEstimate = 0;
+            const dailyMetricTotals = new Array(dates.length).fill(0);
             const estimatePeriodEndDate = dates[dates.length - 1] || '';
             const ewfEstimateStartDate = String(systemSettings.ewfEstimateStartDate || '2026-10-01');
             const ewfEstimateActiveForCycle = estimatePeriodEndDate >= ewfEstimateStartDate;
@@ -36229,40 +36631,9 @@ ${slip.textSample}
                             totalFoodSum += parseFloat(log.food || 0);
                             totalTripSum += parseFloat(log.trip || 0);
                             totalOtherSum += parseFloat(log.other || 0);
-                        }
-                    }
-
-                    // ── Cell Display ──
-                    let statusClass = "bg-slate-50 text-slate-400";
-                    let statusSymbol = log._isLeave && normalizeStatusCode(log.status) === 'A' ? 'ลา' : log.status;
-
-                    const isSpecificProjActive = (activeProject !== 'all');
-                    const isWorkedOnOtherProj = isSpecificProjActive && !isProjectMatch(log.project, activeProject);
-
-                    if (isWorkedOnOtherProj && log.status !== 'ย') {
-                        const otherProjCode = log.project.match(/\((\d+)\)/)?.[1] || "??";
-                        statusClass = "bg-slate-100 text-slate-400 border-slate-200 font-semibold";
-                        statusSymbol = `↳(${otherProjCode})`;
-                    } else {
-                        const cat = getStatusCategory(log.status);
-                        if (log.status === 'นข' || (log._holiday && cat === 'off')) {
-                            // 🗓️ วันหยุดนักขัตฤกษ์ — สีเหลือง/ปฏิทิน ต่างจาก ย (วันหยุดประจำสัปดาห์)
-                            statusClass = "bg-yellow-50 text-yellow-700 border-yellow-200 font-extrabold shadow-sm";
-                            statusSymbol = 'นข';
-                        } else if (cat === 'off_paid') {
-                            // วันหยุดประจำสัปดาห์ (ย)
-                            statusClass = "bg-sky-50 text-sky-600 border-sky-200 font-extrabold shadow-sm";
-                        } else if (cat === 'work' || cat === 'work_other') {
-                            statusClass = "bg-green-100 text-green-800 border-green-200 font-extrabold shadow-sm";
-                        } else if (cat === 'late_half') {
-                            statusClass = "bg-purple-100 text-purple-700 border-purple-200 font-extrabold shadow-sm";
-                            statusSymbol = 'L½';
-                        } else if (cat === 'late' || cat === 'work_incomplete') {
-                            statusClass = "bg-amber-100 text-amber-800 border-amber-200 font-extrabold shadow-sm";
-                        } else if (cat === 'absent') {
-                            statusClass = "bg-rose-100 text-rose-700 border-rose-200 font-extrabold shadow-sm";
-                        } else if (cat === 'off') {
-                            statusClass = "bg-rose-50/30 text-rose-500 border-rose-100/30";
+                            if (isMetricMode) {
+                                dailyMetricTotals[idx] += (parseFloat(log[modeCfg.field] || 0) || 0);
+                            }
                         }
                     }
 
@@ -36271,31 +36642,99 @@ ${slip.textSample}
                         ? (empIdx % 2 === 0 ? 'bg-brand-sky/50' : 'bg-brand-sky/40')
                         : (m.isSunday ? (empIdx % 2 === 0 ? 'bg-rose-50/40' : 'bg-rose-50/30') : zebra);
 
-                    const otHours = parseFloat(log.ot || 0);
-                    const otDisplay = otHours > 0 ? `
-                        <span class="inline-block text-[7.5px] font-black text-brand-deep bg-brand-sky border border-brand-sky2 px-0.5 rounded leading-none mt-0.5 shadow-2xs" title="OT: ${otHours} ชม.">
-                            +${otHours}
-                        </span>
-                    ` : '';
+                    if (isMetricMode) {
+                        const editState = getMatrixInlineEditability(emp, date, log);
+                        const rawVal = parseFloat(log[modeCfg.field] || 0) || 0;
+                        let cellInnerHtml = '';
+                        if (editState.editable) {
+                            cellInnerHtml = _buildMatrixMetricButtonHtml(emp, date, modeCfg.field, rawVal, modeCfg);
+                        } else {
+                            let lockSymbol = '·';
+                            let lockCls = 'bg-slate-100/70 text-slate-300 border-slate-200/70';
+                            if (editState.lockType === 'other_project') {
+                                lockSymbol = '↳';
+                                lockCls = 'bg-slate-100 text-slate-400 border-slate-200';
+                            } else if (editState.lockType === 'absent') {
+                                lockSymbol = '×';
+                                lockCls = 'bg-rose-50/70 text-rose-300 border-rose-200/60';
+                            }
+                            cellInnerHtml = `
+                                <button type="button"
+                                    class="flex min-h-7 w-full min-w-[30px] mx-auto items-center justify-center py-0.5 px-1 cursor-not-allowed opacity-60 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                                    aria-label="ช่อง ${escapeHtml(emp.name)} วันที่ ${date} ถูกล็อก"
+                                    data-matrix-locked="1"
+                                    data-lock-reason="${escapeHtml(editState.reason)}"
+                                    title="${escapeHtml(editState.reason)}"
+                                    onmouseenter="showMatrixTooltip(this, '${emp.id}', '${date}')"
+                                    onmouseleave="hideMatrixTooltip()">
+                                    <span class="inline-flex items-center justify-center min-w-[24px] h-[18px] text-[9px] font-bold rounded border ${lockCls}">
+                                        ${lockSymbol}
+                                    </span>
+                                </button>
+                            `;
+                        }
+                        rowHtml += `<td class="p-px border-r border-b ${cellBg} text-center align-middle" style="${dateColWidthStyle}">${cellInnerHtml}</td>`;
+                    } else {
+                        // ── Cell Display (แท็บวันทำงาน / ภาพรวม) ──
+                        let statusClass = "bg-slate-50 text-slate-400";
+                        let statusSymbol = log._isLeave && normalizeStatusCode(log.status) === 'A' ? 'ลา' : log.status;
 
-                    rowHtml += `
-                        <td class="p-px border-r border-b ${cellBg} text-center align-middle">
-                            <button type="button"
-                                class="flex min-h-7 min-w-7 mx-auto flex-col items-center justify-center py-0.5 cursor-pointer group/cell rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-teal active:scale-95"
-                                aria-label="แก้ไขสถานะ ${escapeHtml(emp.name)} วันที่ ${date}"
-                                data-matrix-edit
-                                data-emp-id="${escapeHtml(emp.id)}"
-                                data-date="${date}"
-                                title="คลิกเพื่อดูรายละเอียดหรือแก้ไข"
-                                onmouseenter="showMatrixTooltip(this, '${emp.id}', '${date}')"
-                                onmouseleave="hideMatrixTooltip()">
-                                <span class="inline-block w-[20px] h-[18px] leading-[18px] text-[8px] rounded ${statusClass} transition-all duration-150 transform group-hover/cell:scale-110 group-hover/cell:shadow-md font-bold">
-                                    ${statusSymbol}
-                                </span>
-                                ${otDisplay}
-                            </button>
-                        </td>
-                    `;
+                        const isSpecificProjActive = (activeProject !== 'all');
+                        const isWorkedOnOtherProj = isSpecificProjActive && !isProjectMatch(log.project, activeProject);
+
+                        if (isWorkedOnOtherProj && log.status !== 'ย') {
+                            const otherProjCode = log.project.match(/\((\d+)\)/)?.[1] || "??";
+                            statusClass = "bg-slate-100 text-slate-400 border-slate-200 font-semibold";
+                            statusSymbol = `↳(${otherProjCode})`;
+                        } else {
+                            const cat = getStatusCategory(log.status);
+                            if (log.status === 'นข' || (log._holiday && cat === 'off')) {
+                                // 🗓️ วันหยุดนักขัตฤกษ์ — สีเหลือง/ปฏิทิน ต่างจาก ย (วันหยุดประจำสัปดาห์)
+                                statusClass = "bg-yellow-50 text-yellow-700 border-yellow-200 font-extrabold shadow-sm";
+                                statusSymbol = 'นข';
+                            } else if (cat === 'off_paid') {
+                                // วันหยุดประจำสัปดาห์ (ย)
+                                statusClass = "bg-sky-50 text-sky-600 border-sky-200 font-extrabold shadow-sm";
+                            } else if (cat === 'work' || cat === 'work_other') {
+                                statusClass = "bg-green-100 text-green-800 border-green-200 font-extrabold shadow-sm";
+                            } else if (cat === 'late_half') {
+                                statusClass = "bg-purple-100 text-purple-700 border-purple-200 font-extrabold shadow-sm";
+                                statusSymbol = 'L½';
+                            } else if (cat === 'late' || cat === 'work_incomplete') {
+                                statusClass = "bg-amber-100 text-amber-800 border-amber-200 font-extrabold shadow-sm";
+                            } else if (cat === 'absent') {
+                                statusClass = "bg-rose-100 text-rose-700 border-rose-200 font-extrabold shadow-sm";
+                            } else if (cat === 'off') {
+                                statusClass = "bg-rose-50/30 text-rose-500 border-rose-100/30";
+                            }
+                        }
+
+                        const otHours = parseFloat(log.ot || 0);
+                        const otDisplay = otHours > 0 ? `
+                            <span class="inline-block text-[7.5px] font-black text-brand-deep bg-brand-sky border border-brand-sky2 px-0.5 rounded leading-none mt-0.5 shadow-2xs" title="OT: ${otHours} ชม.">
+                                +${otHours}
+                            </span>
+                        ` : '';
+
+                        rowHtml += `
+                            <td class="p-px border-r border-b ${cellBg} text-center align-middle">
+                                <button type="button"
+                                    class="flex min-h-7 min-w-7 mx-auto flex-col items-center justify-center py-0.5 cursor-pointer group/cell rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-teal active:scale-95"
+                                    aria-label="แก้ไขสถานะ ${escapeHtml(emp.name)} วันที่ ${date}"
+                                    data-matrix-edit
+                                    data-emp-id="${escapeHtml(emp.id)}"
+                                    data-date="${date}"
+                                    title="คลิกเพื่อดูรายละเอียดหรือแก้ไข"
+                                    onmouseenter="showMatrixTooltip(this, '${emp.id}', '${date}')"
+                                    onmouseleave="hideMatrixTooltip()">
+                                    <span class="inline-block w-[20px] h-[18px] leading-[18px] text-[8px] rounded ${statusClass} transition-all duration-150 transform group-hover/cell:scale-110 group-hover/cell:shadow-md font-bold">
+                                        ${statusSymbol}
+                                    </span>
+                                    ${otDisplay}
+                                </button>
+                            </td>
+                        `;
+                    }
                 });
 
                 const totalAllowancesSum = totalFoodSum + totalTripSum + totalOtherSum;
@@ -36327,18 +36766,22 @@ ${slip.textSample}
                 sumGrandWages += totalWagesCost;
 
                 // ── Summary stat cells ──
+                const otColBg = matrixViewMode === 'ot' ? 'bg-brand-sky/75 text-brand-deep font-extrabold' : `bg-brand-sky/40 ${empIdx % 2 !== 0 ? 'bg-slate-50/60' : 'bg-brand-sky/20'} font-semibold text-slate-700`;
+                const foodColBg = matrixViewMode === 'food' ? 'bg-emerald-100/75 text-emerald-900 font-extrabold' : `text-slate-600 font-medium bg-slate-50/40 ${empIdx % 2 !== 0 ? 'bg-slate-50/50' : 'bg-slate-50/20'}`;
+                const tripColBg = matrixViewMode === 'trip' ? 'bg-indigo-100/75 text-indigo-900 font-extrabold' : `text-slate-600 font-medium bg-slate-50/40 ${empIdx % 2 !== 0 ? 'bg-slate-50/50' : 'bg-slate-50/20'}`;
+
                 rowHtml += `
                     <td class="px-1 py-1.5 text-center border-r border-b border-l-2 border-l-slate-300 font-semibold text-slate-700 bg-green-50/40 ${empIdx % 2 !== 0 ? 'bg-slate-50/60' : 'bg-green-50/20'} transition-colors duration-200 text-[10px]" style="min-width: 42px;">${workedDaysCount}</td>
                     <td class="px-1 py-1.5 text-center border-r border-b border-slate-200 font-semibold text-slate-700 bg-amber-50/40 ${empIdx % 2 !== 0 ? 'bg-slate-50/60' : 'bg-amber-50/20'} transition-colors duration-200 text-[10px]" style="min-width: 42px;">${lateDaysCount}</td>
                     <td class="px-1 py-1.5 text-center border-r border-b border-slate-200 font-semibold text-slate-700 bg-amber-50/40 ${empIdx % 2 !== 0 ? 'bg-slate-50/60' : 'bg-amber-50/20'} transition-colors duration-200 text-[10px]" style="min-width: 42px;">${lateMinutesSum}</td>
                     <td class="px-1 py-1.5 text-center border-r border-b border-slate-200 font-semibold text-slate-700 bg-rose-50/40 ${empIdx % 2 !== 0 ? 'bg-slate-50/60' : 'bg-rose-50/20'} transition-colors duration-200 text-[10px]" style="min-width: 42px;">${absentDaysCount}</td>
-                    <td class="px-1 py-1.5 text-center border-r border-b border-slate-200 font-semibold text-slate-700 bg-brand-sky/40 ${empIdx % 2 !== 0 ? 'bg-slate-50/60' : 'bg-brand-sky/20'} transition-colors duration-200 text-[10px]" style="min-width: 42px;">${totalOtHours}</td>
+                    <td class="px-1 py-1.5 text-center border-r border-b border-slate-200 ${otColBg} transition-colors duration-200 text-[10px]" style="min-width: 42px;">${totalOtHours}</td>
                 `;
 
                 // ── Allowance cells ──
                 rowHtml += `
-                    <td class="px-1 py-1.5 text-right border-r border-b border-l-2 border-l-slate-300 text-slate-600 font-medium bg-slate-50/40 ${empIdx % 2 !== 0 ? 'bg-slate-50/50' : 'bg-slate-50/20'} transition-colors duration-200 text-[10px]" style="min-width: 50px;">${totalFoodSum.toLocaleString('th-TH')}</td>
-                    <td class="px-1 py-1.5 text-right border-r border-b border-slate-200 text-slate-600 font-medium bg-slate-50/40 ${empIdx % 2 !== 0 ? 'bg-slate-50/50' : 'bg-slate-50/20'} transition-colors duration-200 text-[10px]" style="min-width: 50px;">${totalTripSum.toLocaleString('th-TH')}</td>
+                    <td class="px-1 py-1.5 text-right border-r border-b border-l-2 border-l-slate-300 ${foodColBg} transition-colors duration-200 text-[10px]" style="min-width: 50px;">${totalFoodSum.toLocaleString('th-TH')}</td>
+                    <td class="px-1 py-1.5 text-right border-r border-b border-slate-200 ${tripColBg} transition-colors duration-200 text-[10px]" style="min-width: 50px;">${totalTripSum.toLocaleString('th-TH')}</td>
                     <td class="px-1 py-1.5 text-right border-r border-b border-slate-200 text-slate-600 font-medium bg-slate-50/40 ${empIdx % 2 !== 0 ? 'bg-slate-50/50' : 'bg-slate-50/20'} transition-colors duration-200 text-[10px]" style="min-width: 50px;">${totalOtherSum.toLocaleString('th-TH')}</td>
                     <td class="px-1.5 py-1.5 text-right border-r border-b border-slate-200 font-bold text-emerald-700 bg-emerald-100/50 ${empIdx % 2 !== 0 ? 'bg-emerald-100/30' : 'bg-emerald-50/30'} transition-colors duration-200 text-[10px]" style="min-width: 50px;">${formatMoney(totalAllowancesSum, systemSettings.roundWelfare)}</td>
                 `;
@@ -36356,18 +36799,26 @@ ${slip.textSample}
 
             // ══ FOOTER: TOTAL ROW ══
             const totalAllow = sumGrandFood + sumGrandTrip + sumGrandOther;
+            const dateFooterCellsHtml = isMetricMode
+                ? dates.map((d, idx) => {
+                    const colSum = dailyMetricTotals[idx];
+                    const formatted = _formatMatrixMetricVal(colSum, modeCfg.field);
+                    return `<td class="py-2 px-0.5 text-center font-mono ${colSum > 0 ? 'font-bold text-brand-deep' : 'text-slate-300'} bg-slate-50 border-t-2 border-r border-b border-slate-300 text-[9px]" style="${dateColWidthStyle}">${formatted}</td>`;
+                }).join('')
+                : `<td colspan="${dates.length}" class="py-2 px-1.5 text-center text-slate-500 text-[9px] font-medium bg-slate-50 border-t-2 border-r border-b border-slate-300">สถิติ ${dates.length} วัน</td>`;
+
             let footHtml = `
                 <tr>
                     <td colspan="2" class="py-2 px-2 text-right font-bold sticky left-0 z-20 bg-slate-100 border-t-2 border-r border-b border-slate-300 text-[10px]">รวม (${filteredEmps.length} คน):</td>
-                    <td class="py-2 px-1 sticky left-[208px] z-20 bg-slate-100 border-t-2 border-r border-b border-slate-300"></td>
-                    <td colspan="${dates.length}" class="py-2 px-1.5 text-center text-slate-500 text-[9px] font-medium bg-slate-50 border-t-2 border-r border-b border-slate-300">สถิติ ${dates.length} วัน</td>
+                    <td class="py-2 px-1 sticky left-[208px] z-20 bg-slate-100 border-t-2 border-r border-b border-slate-300 text-center text-[9px] font-bold text-slate-500">${isMetricMode ? escapeHtml(modeCfg.unit) : ''}</td>
+                    ${dateFooterCellsHtml}
                     <td class="py-2 px-1 text-center text-brand-deep font-bold bg-brand-sky/60 border-t-2 border-r border-b border-l-2 border-slate-300 text-[10px]">${totalAllWorkingDays}</td>
                     <td class="py-2 px-1 text-center ${totalLateDays > 0 ? 'text-amber-700 font-bold' : 'text-slate-400'} bg-brand-sky/60 border-t-2 border-r border-b border-slate-300 text-[10px]">${totalLateDays}</td>
                     <td class="py-2 px-1 text-center ${totalLateMinutes > 0 ? 'text-amber-700 font-bold' : 'text-slate-400'} bg-brand-sky/60 border-t-2 border-r border-b border-slate-300 text-[10px]">${totalLateMinutes}</td>
                     <td class="py-2 px-1 text-center ${totalAbsentDays > 0 ? 'text-rose-700 font-bold' : 'text-slate-400'} bg-brand-sky/60 border-t-2 border-r border-b border-slate-300 text-[10px]">${totalAbsentDays}</td>
-                    <td class="py-2 px-1 text-center text-brand-deep font-bold bg-brand-sky/60 border-t-2 border-r border-b border-slate-300 text-[10px]">${sumGrandOtHours}</td>
-                    <td class="py-2 px-1 text-right font-mono border-t-2 border-r border-b border-l-2 border-slate-300 text-[10px]">${sumGrandFood.toLocaleString('th-TH')}</td>
-                    <td class="py-2 px-1 text-right font-mono border-t-2 border-r border-b border-slate-300 text-[10px]">${sumGrandTrip.toLocaleString('th-TH')}</td>
+                    <td class="py-2 px-1 text-center text-brand-deep font-bold ${matrixViewMode === 'ot' ? 'bg-brand-sky font-extrabold ring-1 ring-inset ring-brand-teal/40' : 'bg-brand-sky/60'} border-t-2 border-r border-b border-slate-300 text-[10px]">${sumGrandOtHours}</td>
+                    <td class="py-2 px-1 text-right font-mono ${matrixViewMode === 'food' ? 'bg-emerald-100 font-extrabold text-emerald-900' : ''} border-t-2 border-r border-b border-l-2 border-slate-300 text-[10px]">${sumGrandFood.toLocaleString('th-TH')}</td>
+                    <td class="py-2 px-1 text-right font-mono ${matrixViewMode === 'trip' ? 'bg-indigo-100 font-extrabold text-indigo-900' : ''} border-t-2 border-r border-b border-slate-300 text-[10px]">${sumGrandTrip.toLocaleString('th-TH')}</td>
                     <td class="py-2 px-1 text-right font-mono border-t-2 border-r border-b border-slate-300 text-[10px]">${sumGrandOther.toLocaleString('th-TH')}</td>
                     <td class="py-2 px-1.5 text-right font-extrabold text-emerald-800 font-mono bg-emerald-100/80 border-t-2 border-r border-b border-l border-emerald-300 text-[10px]">${formatMoney(totalAllow, systemSettings.roundWelfare)}</td>
                     <td class="py-2 px-1 text-right font-mono text-rose-700 bg-rose-50 border-t-2 border-r border-b border-l-2 border-slate-300 text-[10px]">${systemSettings.ewfEstimateEnabled === false || !ewfEstimateActiveForCycle ? '—' : formatMoney(sumGrandEwfEstimate, systemSettings.roundEwf)}</td>
@@ -36376,6 +36827,11 @@ ${slip.textSample}
                 </tr>
             `;
             tableFoot.innerHTML = footHtml;
+
+            if (matrixWrapEl) {
+                matrixWrapEl.scrollLeft = prevScrollLeft;
+                matrixWrapEl.scrollTop = prevScrollTop;
+            }
 
             document.querySelectorAll('#sum-total-employees').forEach(el => { el.innerText = `${filteredEmps.length}`; });
             document.querySelectorAll('#sum-total-wages').forEach(el => { el.innerText = formatMoney(sumGrandWages, systemSettings.roundSalary); });
@@ -37262,10 +37718,20 @@ ${slip.textSample}
                 const leaveRow = log._isLeave ? `<div class="bg-blue-50 rounded-lg px-2.5 py-1.5 mb-2 text-[10px] text-blue-700"><span class="font-semibold">ประเภทลา:</span> ${escapeHtml(log._leaveType || '-')}</div>` : '';
                 const timeRow = `<div class="grid grid-cols-2 gap-1.5 mb-2"><div class="bg-slate-50 rounded-lg px-2.5 py-1.5"><p class="text-[10px] text-slate-400 font-semibold">เข้างาน</p><p class="font-extrabold text-slate-700">${log.timeIn||'--:--'}</p></div><div class="bg-slate-50 rounded-lg px-2.5 py-1.5"><p class="text-[10px] text-slate-400 font-semibold">ออกงาน</p><p class="font-extrabold text-slate-700">${log.timeOut||'--:--'}</p></div></div>`;
                 const otRow = parseFloat(log.ot||0)>0 ? `<div class="bg-brand-sky rounded-lg px-2.5 py-1.5 mb-2 flex items-center gap-2"><i class="fa-solid fa-star-half-stroke text-brand-teal text-[10px]"></i><span class="text-[10px] text-slate-500">ล่วงเวลา (OT)</span><span class="ml-auto font-extrabold text-brand-deep">${log.ot} ชม.</span></div>` : '';
-                const allowRow = totalAllow>0 ? `<div class="bg-emerald-50 rounded-lg px-2.5 py-1.5 mb-2 flex items-center gap-2"><i class="fa-solid fa-coins text-emerald-400 text-[10px]"></i><span class="text-[10px] text-slate-500">เบี้ยเลี้ยงรวม</span><span class="ml-auto font-extrabold text-emerald-700">${totalAllow.toLocaleString('th-TH')}</span></div>` : '';
+                const foodVal = parseFloat(log.food || 0) || 0;
+                const tripVal = parseFloat(log.trip || 0) || 0;
+                const otherVal = parseFloat(log.other || 0) || 0;
+                const allowBreak = totalAllow > 0 ? `<span class="text-[9px] text-slate-400 font-normal ml-1">(ข้าว ${foodVal.toLocaleString('th-TH')} · เที่ยว ${tripVal.toLocaleString('th-TH')}${otherVal > 0 ? ` · อื่นๆ ${otherVal.toLocaleString('th-TH')}` : ''})</span>` : '';
+                const allowRow = totalAllow>0 ? `<div class="bg-emerald-50 rounded-lg px-2.5 py-1.5 mb-2 flex items-center gap-1.5 flex-wrap"><i class="fa-solid fa-coins text-emerald-400 text-[10px]"></i><span class="text-[10px] text-slate-500">เบี้ยเลี้ยงรวม</span><span class="ml-auto font-extrabold text-emerald-700">${totalAllow.toLocaleString('th-TH')}</span>${allowBreak}</div>` : '';
                 const projRow = log.project ? `<div class="bg-brand-sky rounded-lg px-2.5 py-1.5 mb-2 flex items-center gap-2 min-w-0"><i class="fa-solid fa-building-columns text-brand-teal text-[10px] flex-shrink-0"></i><span class="text-[10px] text-brand-deep font-semibold truncate">${log.project}</span></div>` : '';
                 const noteRow = log.otherMemo ? `<div class="flex items-start gap-1.5 mb-2 text-[10px] text-slate-500"><i class="fa-solid fa-note-sticky text-slate-300 mt-0.5 flex-shrink-0"></i><span>${log.otherMemo}</span></div>` : '';
-                const editHint = `<p class="text-[10px] text-brand-teal text-center font-bold pt-2 border-t border-slate-100"><i class="fa-solid fa-pen-to-square mr-1 text-brand-teal"></i>คลิกเพื่อแก้ไขข้อมูล</p>`;
+                const tipEditState = matrixViewMode !== 'work' ? getMatrixInlineEditability(emp, dateStr, log) : { editable: true };
+                const editHintText = matrixViewMode === 'work'
+                    ? 'คลิกเพื่อแก้ไขสถานะ/เวลา'
+                    : (tipEditState.editable
+                        ? `คลิกช่องเพื่อแก้${(MATRIX_VIEW_CONFIG[matrixViewMode] || {}).label || ''}ตรงนี้`
+                        : 'ถูกล็อก: ต้องแก้สถานะเป็นวันทำงานในแท็บภาพรวมก่อน');
+                const editHint = `<p class="text-[10px] ${tipEditState.editable ? 'text-brand-teal' : 'text-amber-600'} text-center font-bold pt-2 border-t border-slate-100"><i class="fa-solid ${tipEditState.editable ? 'fa-pen-to-square text-brand-teal' : 'fa-lock text-amber-500'} mr-1"></i>${editHintText}</p>`;
 
                 html = `${headerHtml}${statusRow}${leaveRow}${timeRow}${otRow}${allowRow}${projRow}${noteRow}${editHint}`;
             }
