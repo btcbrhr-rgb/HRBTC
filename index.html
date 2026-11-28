@@ -5956,6 +5956,10 @@
                                                 class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 shadow-sm active:scale-95">
                                                 <i class="fa-solid fa-print"></i> พิมพ์ตาราง
                                             </button>
+                                            <button onclick="printMatrixTimecards()" title="พิมพ์ใบบันทึกเวลาทำงานรายคน (A4 แนวตั้ง 4-5 คน/หน้า)"
+                                                class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 shadow-sm active:scale-95">
+                                                <i class="fa-solid fa-id-card-clip"></i> พิมพ์ใบบันทึกเวลา
+                                            </button>
                                             <button id="matrix-fullscreen-btn" onclick="toggleMatrixFullscreen()" title="ขยายเต็มจอ"
                                                 class="bg-brand-deep hover:bg-brand-navy text-white text-xs font-semibold px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 shadow-sm active:scale-95">
                                                 <i id="matrix-fullscreen-icon" class="fa-solid fa-expand"></i>
@@ -33833,6 +33837,10 @@ ${slip.textSample}
                             class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-green-700 hover:bg-green-800 text-white text-xs font-semibold rounded-lg transition-all shadow-sm active:scale-95">
                             <i class="fa-solid fa-print"></i> พิมพ์ตาราง
                         </button>
+                        <button onclick="printMatrixTimecards()" title="พิมพ์ใบบันทึกเวลาทำงานรายคน (A4 แนวตั้ง 4-5 คน/หน้า)"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg transition-all shadow-sm active:scale-95">
+                            <i class="fa-solid fa-id-card-clip"></i> พิมพ์ใบบันทึกเวลา
+                        </button>
                         <button onclick="toggleMatrixFullscreen()" title="ขยายเต็มจอ"
                             class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-brand-deep hover:bg-brand-teal text-white text-xs font-semibold rounded-lg transition-all shadow-sm active:scale-95">
                             <i class="fa-solid fa-expand"></i> เต็มจอ
@@ -38618,6 +38626,649 @@ ${slip.textSample}
                 } else {
                     alert('เกิดข้อผิดพลาดในการพิมพ์: ' + err.message);
                 }
+            }
+        }
+
+        function buildMatrixTimecardEmployeeBlock_(emp, slots, matrixProjectFilter, currentCycleMonth, ewfEstimateActiveForCycle, dates) {
+            let workedDaysCount = 0;
+            let lateDaysCount = 0;
+            let lateMinutesSum = 0;
+            let absentDaysCount = 0;
+            let incompleteCount = 0;
+            let totalOtHours = 0;
+            let totalFoodSum = 0;
+            let totalTripSum = 0;
+            let totalOtherSum = 0;
+            let totalBaseWagesCost = 0;
+            let totalOtWagesCost = 0;
+            let estimatedCappedDays = 0;
+
+            const estimatedWageDivisor = (emp && parseFloat(emp.divisor)) > 0 ? parseFloat(emp.divisor) : (Number(systemSettings.dailyDivisor) || 30);
+            const estimatedWorkHours = (emp && parseFloat(emp.workHoursPerDay)) > 0 ? parseFloat(emp.workHoursPerDay) : (Number(systemSettings.workHoursPerDay) || 8);
+            const estimatedDailyWage = (parseFloat(emp.baseSalary) || 0) / estimatedWageDivisor;
+            const estimatedHourlyWage = estimatedWorkHours > 0 ? (estimatedDailyWage / estimatedWorkHours) : 0;
+            const estimatedOtRate = (emp && parseFloat(emp.otMultiplier)) > 0 ? parseFloat(emp.otMultiplier) : (Number(systemSettings.defaultOtRate) || 1.5);
+            const isSpecificProj = (matrixProjectFilter !== 'all');
+
+            let weeksHtml = '';
+            for (let i = 0; i < slots.length; i += 7) {
+                let dateCellsHtml = '';
+                let dataCellsHtml = '';
+
+                for (let col = 0; col < 7; col++) {
+                    const slot = slots[i + col];
+                    if (!slot) {
+                        dateCellsHtml += `<td class="tc-col tc-empty"></td>`;
+                        dataCellsHtml += `<td class="tc-col tc-empty"></td>`;
+                        continue;
+                    }
+
+                    const { date, meta } = slot;
+                    const holidayInfo = typeof getHoliday === 'function' ? getHoliday(date) : null;
+                    let log = getMatrixLogForDate(emp.id, date, emp);
+                    if (!log) {
+                        if (holidayInfo) {
+                            log = { status: 'นข', project: emp.project, _holiday: holidayInfo };
+                        } else if (typeof isExecutiveLumpSum === 'function' && isExecutiveLumpSum(emp)) {
+                            log = { status: 'W', project: emp.project, _execLumpSum: true };
+                        } else if (typeof isDateEmployeeDayOff === 'function' && isDateEmployeeDayOff(date, emp)) {
+                            log = { status: 'ย', project: emp.project };
+                        } else {
+                            log = { status: 'A', project: emp.project, _isAbsent: true };
+                        }
+                    }
+
+                    const matchesFilter = (matrixProjectFilter === 'all' || isProjectMatch(log.project, matrixProjectFilter));
+                    const rule = getStatusRule(log.status);
+                    const cat = rule.category;
+                    const lateMins = parseFloat(log.penalty || log.late || 0);
+                    const otHours = parseFloat(log.ot || 0);
+
+                    if (matchesFilter) {
+                        const workU = (+rule.workUnit) || 0;
+                        if (workU > 0) {
+                            workedDaysCount += workU;
+                            const usableForEstimate = Math.max(0, Math.min(workU, estimatedWageDivisor - estimatedCappedDays));
+                            if (usableForEstimate > 0) {
+                                estimatedCappedDays += usableForEstimate;
+                                totalBaseWagesCost += estimatedDailyWage * usableForEstimate;
+                                totalOtWagesCost += (otHours * estimatedHourlyWage * estimatedOtRate);
+                            }
+                            if (cat === 'late' || cat === 'late_half') lateDaysCount++;
+                        } else if ((+rule.absentUnit || 0) > 0) {
+                            absentDaysCount += (+rule.absentUnit || 0);
+                        }
+                        if (lateMins > 0 && !rule.exemptLate) {
+                            lateMinutesSum += lateMins;
+                            if (cat !== 'late' && cat !== 'late_half') lateDaysCount++;
+                        }
+                        if (cat === 'work_incomplete' || (!!log.timeIn !== !!log.timeOut)) {
+                            incompleteCount++;
+                        }
+                        totalOtHours += otHours;
+                        totalFoodSum += parseFloat(log.food || 0);
+                        totalTripSum += parseFloat(log.trip || 0);
+                        totalOtherSum += parseFloat(log.other || 0);
+                    }
+
+                    const isWorkedOther = isSpecificProj && !isProjectMatch(log.project, matrixProjectFilter);
+                    const isHolidayCell = log.status === 'นข' || (log._holiday && cat === 'off');
+                    const isWeeklyOff = !isHolidayCell && (log.status === 'ย' || cat === 'off' || cat === 'off_paid');
+
+                    let dateBgClass = meta.isSunday ? 'tc-date-sun' : (isHolidayCell ? 'tc-date-hol' : (isWeeklyOff ? 'tc-date-off' : 'tc-date'));
+                    let dataBgClass = meta.isSunday ? 'tc-cell-sun' : (isHolidayCell ? 'tc-cell-hol' : (isWeeklyOff ? 'tc-cell-off' : 'tc-cell'));
+
+                    let timeDisplay = '-';
+                    let statusItems = [];
+                    let isIncompleteCell = false;
+
+                    if (isWorkedOther && log.status !== 'ย') {
+                        const otherCode = (log.project && log.project.match(/\((\d+)\)/)?.[1]) || '??';
+                        timeDisplay = `↳(${escapeHtml(otherCode)})`;
+                        dataBgClass = 'tc-cell-off';
+                        statusItems.push(`<span class="st-other">ช่วยโครงการอื่น</span>`);
+                    } else if (isHolidayCell) {
+                        timeDisplay = (log.timeIn && log.timeOut) ? `${escapeHtml(log.timeIn)}-${escapeHtml(log.timeOut)}` : '-';
+                        statusItems.push(`<span class="st-hol">นข</span>`);
+                        if (otHours > 0) statusItems.push(`<span class="st-ot">OT:${otHours}</span>`);
+                    } else if (isWeeklyOff) {
+                        timeDisplay = (log.timeIn && log.timeOut) ? `${escapeHtml(log.timeIn)}-${escapeHtml(log.timeOut)}` : '-';
+                        statusItems.push(`<span class="st-off">OFF</span>`);
+                        if (otHours > 0) statusItems.push(`<span class="st-ot">OT:${otHours}</span>`);
+                    } else {
+                        if (log.timeIn && log.timeOut) timeDisplay = `${escapeHtml(log.timeIn)}-${escapeHtml(log.timeOut)}`;
+                        else if (log.timeIn) timeDisplay = `${escapeHtml(log.timeIn)}-`;
+                        else if (log.timeOut) timeDisplay = `-${escapeHtml(log.timeOut)}`;
+                        else if (log._execLumpSum) timeDisplay = 'เหมาจ่าย';
+                        else if (cat === 'work' || cat === 'work_other') timeDisplay = escapeHtml(log.status || 'W');
+
+                        isIncompleteCell = cat === 'work_incomplete' || (!!log.timeIn !== !!log.timeOut);
+                        if (cat === 'absent') {
+                            const absentLabel = log._isLeave ? escapeHtml(log._leaveType || 'ลา') : 'A';
+                            statusItems.push(`<span class="st-abs">${absentLabel}</span>`);
+                        } else {
+                            if (lateMins > 0 && !rule.exemptLate) {
+                                statusItems.push(`<span class="st-late">${cat === 'late_half' ? 'L½' : 'L'}:${lateMins}น.</span>`);
+                            } else if (cat === 'late' || cat === 'late_half') {
+                                statusItems.push(`<span class="st-late">${cat === 'late_half' ? 'L½' : 'L'}</span>`);
+                            }
+                            if (otHours > 0) {
+                                statusItems.push(`<span class="st-ot">OT:${otHours}ชม.</span>`);
+                            }
+                            if (isIncompleteCell) {
+                                statusItems.push(`<span class="st-inc">!</span>`);
+                            }
+                        }
+                    }
+
+                    const hasBothLateAndOt = lateMins > 0 && otHours > 0;
+                    const statusHtml = statusItems.join('<span class="st-sep">|</span>');
+                    const dateLabel = `${meta.dayAbbr} ${String(meta.dayNum).padStart(2, '0')}/${String(meta.monthNum).padStart(2, '0')}`;
+
+                    dateCellsHtml += `<td class="tc-col ${dateBgClass}">${dateLabel}</td>`;
+                    dataCellsHtml += `
+                        <td class="tc-col ${dataBgClass}">
+                            <div class="tc-time ${isIncompleteCell ? 'st-inc' : ''}">${timeDisplay}</div>
+                            <div class="tc-status ${hasBothLateAndOt ? 'tc-status-tight' : ''}">${statusHtml}</div>
+                        </td>`;
+                }
+
+                weeksHtml += `<tr class="tc-date-row">${dateCellsHtml}</tr><tr class="tc-data-row">${dataCellsHtml}</tr>`;
+            }
+
+            const totalWagesCost = totalBaseWagesCost + totalOtWagesCost;
+            const totalAllow = totalFoodSum + totalTripSum + totalOtherSum;
+            const ewfRate = Math.max(0, Number(systemSettings.ewfEmployeeRate ?? 0.0025));
+            const estimatedEwf = (systemSettings.ewfEstimateEnabled === false || !ewfEstimateActiveForCycle)
+                ? null
+                : applyRounding(totalWagesCost * ewfRate, systemSettings.roundEwf);
+            const estimatedSsoWage = Math.max(0, Number(emp.baseSalary) || 0);
+            const ssoMinSalary = Math.max(0, Number(systemSettings.ssoMinSalary ?? 1650));
+            const ssoMaxSalary = Math.max(ssoMinSalary, Number(systemSettings.ssoMaxSalary ?? 17500));
+            const ssoWageBase = estimatedSsoWage > 0
+                ? Math.min(ssoMaxSalary, Math.max(ssoMinSalary, estimatedSsoWage))
+                : 0;
+            const estimatedSso = applyRounding(ssoWageBase * Math.max(0, Number(systemSettings.ssoRate ?? 0.05)), systemSettings.roundSSO);
+            const estimatedAdvance = getAdvanceAmountForEmpInCycle(emp.id, currentCycleMonth);
+            const totalDed = (estimatedEwf || 0) + estimatedSso + estimatedAdvance;
+
+            const latestProject = typeof getLatestProjectForEmp === 'function' ? getLatestProjectForEmp(emp.id, dates) : (emp.project || '-');
+            const projAndPos = `${latestProject || '-'} / ${emp.position || '-'}`;
+
+            return `
+            <div class="emp-block">
+                <table class="timecard-grid">
+                    <thead>
+                        <tr class="emp-header-row">
+                            <th colspan="7">
+                                <div class="emp-header-flex">
+                                    <span>รหัสพนักงาน <b>${escapeHtml(emp.id)}</b></span>
+                                    <span class="hdr-sep">|</span>
+                                    <span>ชื่อ <b>${escapeHtml(emp.name)}</b></span>
+                                    <span class="hdr-sep">|</span>
+                                    <span>โครงการ / ตำแหน่ง <b>${escapeHtml(projAndPos)}</b></span>
+                                </div>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${weeksHtml}
+                    </tbody>
+                </table>
+                <div class="allowance-bar">
+                    <div class="bar-row bar-row-border">
+                        <span class="badge-gray">สรุปเวลาปฏิบัติงาน:</span>
+                        <span>ทำงาน: <b>${workedDaysCount}</b> วัน</span>
+                        <span class="bar-sep">|</span>
+                        <span class="${lateMinutesSum > 0 ? 'txt-rose' : ''}">สาย: <b>${lateCount}</b> ครั้ง (${lateMinutesSum} น.)</span>
+                        <span class="bar-sep">|</span>
+                        <span class="${absentDaysCount > 0 ? 'txt-rose' : ''}">ขาด: <b>${absentDaysCount}</b> วัน</span>
+                        <span class="bar-sep">|</span>
+                        <span class="${totalOtHours > 0 ? 'txt-emerald' : ''}">OT: <b>${totalOtHours.toFixed(1)}</b> ชม.</span>
+                        ${incompleteCount > 0 ? `<span class="txt-amber"><b>(สแกนไม่ครบ ${incompleteCount})</b></span>` : ''}
+                    </div>
+                    <div class="bar-row-split bar-row-border">
+                        <div class="bar-row">
+                            <span class="badge-emerald">เบี้ยเลี้ยง/สวัสดิการ:</span>
+                            <span>ค่าข้าว <b>${totalFoodSum.toLocaleString('th-TH')}</b></span>
+                            <span>ค่าเที่ยว <b>${totalTripSum.toLocaleString('th-TH')}</b></span>
+                            <span>ค่าอื่นๆ <b>${totalOtherSum.toLocaleString('th-TH')}</b></span>
+                        </div>
+                        <span class="txt-emerald"><b>(รวม +${formatMoney(totalAllow, systemSettings.roundWelfare)} บ.)</b></span>
+                    </div>
+                    <div class="bar-row-split">
+                        <div class="bar-row">
+                            <span class="badge-rose">หักประมาณการ*:</span>
+                            <span>กองทุนสงเคราะห์* <b>${estimatedEwf === null ? '—' : formatMoney(estimatedEwf, systemSettings.roundEwf)}</b></span>
+                            <span>ประกันสังคม* <b>${formatMoney(estimatedSso, systemSettings.roundSSO)}</b></span>
+                            <span>เบิกสำรอง* <b>${formatMoney(estimatedAdvance, systemSettings.roundNetPay)}</b></span>
+                        </div>
+                        <span class="txt-rose"><b>(รวม -${formatMoney(totalDed, systemSettings.roundNetPay)} บ.)</b></span>
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        // Print Matrix Individual Timecards in A4 Portrait (4-5 employees/page, split by project)
+        async function printMatrixTimecards(projectOverride = null, collectOnly = false) {
+            let printWin = null;
+            try {
+                const matrixProjectFilter = projectOverride === null ? activeProject : projectOverride;
+                const shouldGroupProjects = projectOverride === null && activeProject === 'all';
+                if (!collectOnly) {
+                    printWin = window.open('', '_blank');
+                    if (!printWin) {
+                        showToast('ไม่สามารถเปิดหน้าต่างพิมพ์ได้ โปรดปิด popup blocker', 'error');
+                        return;
+                    }
+                }
+
+                await ensureAdvanceDataLoaded();
+                const billingMonthEl = document.getElementById('sharedBillingMonth') || document.getElementById('billingMonth');
+                const currentCycleMonth = billingMonthEl ? billingMonthEl.value : '';
+                const dates = getBillingCycleDates(currentCycleMonth);
+
+                if (!dates || dates.length === 0) {
+                    if (printWin) printWin.close();
+                    showToast('ไม่พบข้อมูลรอบบัญชีที่จะพิมพ์', 'warning');
+                    return;
+                }
+
+                if (!(await ensureMatrixLeaveDataLoaded(dates[0], dates[dates.length - 1]))) {
+                    if (printWin) printWin.close();
+                    showToast('โหลดข้อมูลใบลาไม่สำเร็จ จึงไม่สามารถพิมพ์ใบบันทึกเวลาได้', 'error');
+                    return;
+                }
+
+                const matrixSearchEl = document.getElementById('matrixEmpSearch');
+                const matrixSearchTerm = (matrixSearchEl ? matrixSearchEl.value : '').trim().toLowerCase();
+
+                if (shouldGroupProjects) {
+                    const searchMatchedEmployees = employees.filter(emp => !matrixSearchTerm
+                        || emp.name.toLowerCase().includes(matrixSearchTerm)
+                        || String(emp.id).toLowerCase().includes(matrixSearchTerm));
+                    const projectNames = [];
+                    const addProjectName = projectName => {
+                        const candidate = String(projectName || '').trim();
+                        if (!candidate || candidate.toLowerCase() === 'all') return;
+                        if (!projectNames.some(existing => isProjectMatch(existing, candidate))) {
+                            projectNames.push(candidate);
+                        }
+                    };
+
+                    searchMatchedEmployees.forEach(emp => {
+                        addProjectName(emp.project);
+                        dates.forEach(date => {
+                            const log = attendanceData[date]?.[emp.id];
+                            if (log) addProjectName(log.project);
+                        });
+                    });
+
+                    if (projectNames.length > 0) {
+                        projectNames.sort((a, b) => a.localeCompare(b, 'th'));
+                        const projectHtmls = [];
+                        for (const projectName of projectNames) {
+                            const projectHtml = await printMatrixTimecards(projectName, true);
+                            if (typeof projectHtml !== 'string' || !projectHtml) {
+                                if (printWin) printWin.close();
+                                showToast(`สร้างชุดพิมพ์ใบบันทึกเวลาของโครงการ "${projectName}" ไม่สำเร็จ`, 'error');
+                                return;
+                            }
+                            projectHtmls.push(projectHtml);
+                        }
+
+                        const parser = new DOMParser();
+                        const printDocument = parser.parseFromString(projectHtmls[0], 'text/html');
+                        projectHtmls.slice(1).forEach(projectHtml => {
+                            const projectDocument = parser.parseFromString(projectHtml, 'text/html');
+                            const projectPage = printDocument.createElement('section');
+                            projectPage.className = 'matrix-project-print-section';
+                            Array.from(projectDocument.body.children).forEach(element => {
+                                if (element.classList.contains('no-print') || element.tagName === 'SCRIPT') return;
+                                projectPage.appendChild(printDocument.importNode(element, true));
+                            });
+                            printDocument.body.appendChild(projectPage);
+                        });
+
+                        if (projectHtmls.length > 1) {
+                            const pageBreakStyle = printDocument.createElement('style');
+                            pageBreakStyle.textContent = '@media print { .matrix-project-print-section { break-before: page; page-break-before: always; } }';
+                            printDocument.head.appendChild(pageBreakStyle);
+                        }
+                        printDocument.title = `ใบบันทึกเวลาทำงาน - ${currentCycleMonth} - แยก ${projectHtmls.length} โครงการ`;
+                        printWin.document.open();
+                        printWin.document.write('<!DOCTYPE html>' + printDocument.documentElement.outerHTML);
+                        printWin.document.close();
+                        printWin.focus && printWin.focus();
+                        return;
+                    }
+                }
+
+                const filteredEmps = employees.filter(emp => {
+                    const matchProject = (typeof matrixProjectFilter === 'undefined' || matrixProjectFilter === 'all') || isEmpWorkedInProject(emp.id, matrixProjectFilter, dates);
+                    const matchSearch = !matrixSearchTerm
+                        || emp.name.toLowerCase().includes(matrixSearchTerm)
+                        || String(emp.id).toLowerCase().includes(matrixSearchTerm);
+                    return matchProject && matchSearch;
+                }).sort((a, b) => String(a.id).localeCompare(String(b.id), 'en', { numeric: true }));
+
+                if (filteredEmps.length === 0) {
+                    if (printWin) printWin.close();
+                    showToast('ไม่พบข้อมูลพนักงานที่ตรงกับตัวกรองที่จะพิมพ์', 'warning');
+                    return collectOnly ? '' : undefined;
+                }
+
+                const dayNames = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+                const dateMeta = dates.map(date => {
+                    const parts = date.split('-');
+                    const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0);
+                    return {
+                        dayNum: d.getDate(),
+                        monthNum: d.getMonth() + 1,
+                        dayOfWeek: d.getDay(),
+                        dayAbbr: dayNames[d.getDay()],
+                        isSunday: d.getDay() === 0
+                    };
+                });
+
+                // จัดคอลัมน์ จ.–อา. (เว้นช่องว่างหัว/ท้าย)
+                const leadingEmpty = (dateMeta[0].dayOfWeek + 6) % 7;
+                const slots = Array(leadingEmpty).fill(null);
+                dates.forEach((date, idx) => slots.push({ date, meta: dateMeta[idx] }));
+                const trailingEmpty = (7 - (slots.length % 7)) % 7;
+                for (let k = 0; k < trailingEmpty; k++) slots.push(null);
+
+                const estimatePeriodEndDate = dates[dates.length - 1] || '';
+                const ewfEstimateStartDate = String(systemSettings.ewfEstimateStartDate || '2026-10-01');
+                const ewfEstimateActiveForCycle = estimatePeriodEndDate >= ewfEstimateStartDate;
+
+                const empBlocksHtml = filteredEmps.map(emp =>
+                    buildMatrixTimecardEmployeeBlock_(emp, slots, matrixProjectFilter, currentCycleMonth, ewfEstimateActiveForCycle, dates)
+                ).join('');
+
+                const companyName = (typeof getCompanyInfo === 'function' ? getCompanyInfo().name : '') || 'บริษัท บุรีรัมย์ธงชัยก่อสร้าง จำกัด';
+                const dateRangeText = document.getElementById('sharedBillingCycleDateRange')?.textContent || `${dates[0]} - ${dates[dates.length - 1]}`;
+                const projText = (typeof matrixProjectFilter === 'undefined' || matrixProjectFilter === 'all') ? 'ทุกโครงการ' : matrixProjectFilter;
+                const workStart = systemSettings.workStartTimeStr || '08:00';
+                const workEnd = systemSettings.workEndTimeStr || '17:00';
+                const printDateStr = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+                const printHtml = `<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <title>ใบบันทึกเวลาทำงาน - ${escapeHtml(projText)}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Sarabun', sans-serif;
+            background: #e2e8f0;
+            color: #0f172a;
+            margin: 0;
+            padding: 12px;
+        }
+        .no-print {
+            max-width: 210mm;
+            margin: 0 auto 12px auto;
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 10px 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .btn-print {
+            background: #2563eb;
+            color: #ffffff;
+            border: none;
+            padding: 7px 14px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            font-family: 'Sarabun', sans-serif;
+        }
+        .btn-close {
+            background: #e2e8f0;
+            color: #334155;
+            border: none;
+            padding: 7px 14px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            font-family: 'Sarabun', sans-serif;
+        }
+        .a4-sheet {
+            max-width: 210mm;
+            margin: 0 auto;
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            padding: 10px 12px;
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+        }
+        .doc-head {
+            border-bottom: 2px solid #0f172a;
+            padding-bottom: 6px;
+            margin-bottom: 8px;
+        }
+        .doc-head-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 8px;
+        }
+        .doc-company {
+            font-family: 'Prompt', sans-serif;
+            font-size: 13px;
+            font-weight: 700;
+            color: #0E3A5D;
+        }
+        .doc-title {
+            font-family: 'Prompt', sans-serif;
+            font-size: 14px;
+            font-weight: 700;
+            color: #0f172a;
+        }
+        .doc-meta-box {
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            padding: 4px 8px;
+            font-size: 10px;
+            text-align: right;
+            line-height: 1.35;
+        }
+        .doc-legend {
+            display: flex;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 5px;
+            padding-top: 4px;
+            border-top: 1px solid #e2e8f0;
+            font-size: 9.5px;
+            color: #475569;
+        }
+        .emp-block {
+            margin-bottom: 8px;
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+        .timecard-grid {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+            text-align: center;
+            font-size: 9.5px;
+        }
+        .timecard-grid th, .timecard-grid td {
+            border: 1px solid #1e293b;
+        }
+        .emp-header-row th {
+            background-color: #FFF200 !important;
+            color: #0f172a;
+            text-align: left;
+            padding: 3px 6px;
+            font-size: 10.5px;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+        .emp-header-flex {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+        }
+        .hdr-sep { color: #475569; font-weight: 400; }
+        .tc-col { width: 14.2857%; padding: 1.5px 2px; vertical-align: middle; }
+        .tc-empty { background: #f1f5f9; }
+        .tc-date { background: #f8fafc; font-weight: 700; color: #1e293b; font-size: 9px; }
+        .tc-date-sun { background: #fee2e2; font-weight: 700; color: #991b1b; font-size: 9px; }
+        .tc-date-hol { background: #fef9c3; font-weight: 700; color: #854d0e; font-size: 9px; }
+        .tc-date-off { background: #e2e8f0; font-weight: 700; color: #475569; font-size: 9px; }
+        .tc-cell { background: #ffffff; line-height: 1.15; }
+        .tc-cell-sun { background: #fef2f2; line-height: 1.15; }
+        .tc-cell-hol { background: #fefce8; line-height: 1.15; }
+        .tc-cell-off { background: #f8fafc; line-height: 1.15; }
+        .tc-time { font-weight: 600; font-size: 9px; color: #0f172a; white-space: nowrap; }
+        .tc-status { font-size: 8px; line-height: 1.1; min-height: 9px; white-space: nowrap; }
+        .tc-status-tight { font-size: 7px; letter-spacing: -0.2px; }
+        .st-late { color: #e11d48; font-weight: 700; }
+        .st-ot { color: #047857; font-weight: 700; }
+        .st-inc { color: #d97706; font-weight: 700; }
+        .st-abs { color: #b91c1c; font-weight: 700; }
+        .st-hol { color: #854d0e; font-weight: 700; }
+        .st-off { color: #64748b; font-weight: 600; }
+        .st-other { color: #475569; font-size: 7.5px; }
+        .st-sep { color: #cbd5e1; margin: 0 2px; }
+        .allowance-bar {
+            border-left: 1px solid #1e293b;
+            border-right: 1px solid #1e293b;
+            border-bottom: 1px solid #1e293b;
+            background: #f8fafc;
+            padding: 3px 6px;
+            font-size: 9px;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+        .bar-row-split { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
+        .bar-row-border { padding-bottom: 2px; border-bottom: 1px solid #e2e8f0; }
+        .bar-sep { color: #94a3b8; }
+        .badge-gray { background: #e2e8f0; color: #1e293b; font-weight: 700; padding: 0 4px; border-radius: 3px; }
+        .badge-emerald { background: #d1fae5; color: #065f46; font-weight: 700; padding: 0 4px; border-radius: 3px; }
+        .badge-rose { background: #ffe4e6; color: #9f1239; font-weight: 700; padding: 0 4px; border-radius: 3px; }
+        .txt-emerald { color: #047857; }
+        .txt-rose { color: #be123c; }
+        .txt-amber { color: #b45309; }
+        .doc-footer {
+            margin-top: 8px;
+            padding-top: 6px;
+            border-top: 1px solid #cbd5e1;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            flex-wrap: wrap;
+            gap: 8px;
+            font-size: 8.5px;
+            color: #475569;
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+        .sig-row { display: flex; gap: 18px; }
+        .sig-item { text-align: center; }
+        .sig-line { border-bottom: 1px solid #94a3b8; width: 100px; height: 18px; margin-bottom: 3px; }
+        @media print {
+            @page { size: A4 portrait; margin: 6mm 7mm; }
+            body { background: #ffffff !important; padding: 0 !important; margin: 0 !important; }
+            .no-print { display: none !important; }
+            .a4-sheet { box-shadow: none !important; border: none !important; padding: 0 !important; width: 100% !important; max-width: 100% !important; }
+            .emp-block { margin-bottom: 5px !important; }
+            .emp-header-row th { padding: 2px 5px !important; font-size: 9.5px !important; }
+            .tc-col { padding: 1px 1.5px !important; }
+            .tc-time { font-size: 8.5px !important; }
+            .allowance-bar {
+                background: #f8fafc !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+                padding: 2px 5px !important;
+                font-size: 8.5px !important;
+            }
+            .tc-date-sun, .tc-date-hol, .tc-date-off, .tc-cell-sun, .tc-cell-hol, .tc-cell-off, .tc-empty, .badge-gray, .badge-emerald, .badge-rose {
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="no-print">
+        <div>
+            <div style="font-weight:700;font-size:13px;color:#0f172a;">ใบบันทึกเวลาทำงาน กะงาน สาย OT & เบี้ยเลี้ยง (A4 แนวตั้ง)</div>
+            <div style="font-size:11px;color:#64748b;">จัดเรียงคอลัมน์ จ.–อา. • พอดี 4–5 คนต่อหน้า A4 อัตโนมัติ • โครงการ: ${escapeHtml(projText)} (${filteredEmps.length} คน)</div>
+        </div>
+        <div style="display:flex;gap:8px;">
+            <button onclick="window.print()" class="btn-print">🖨️ พิมพ์เอกสาร (A4)</button>
+            <button onclick="window.close()" class="btn-close">ปิดหน้าต่าง</button>
+        </div>
+    </div>
+    <div class="a4-sheet">
+        <div class="doc-head">
+            <div class="doc-head-top">
+                <div>
+                    <div class="doc-company">${escapeHtml(companyName)}</div>
+                    <div class="doc-title">รายงานสรุปเวลาปฏิบัติงาน กะการทำงาน สาย OT และสวัสดิการเบื้องต้น</div>
+                </div>
+                <div class="doc-meta-box">
+                    <div><b>งวด:</b> ${escapeHtml(currentCycleMonth)} (${escapeHtml(dateRangeText)})</div>
+                    <div><b>โครงการ:</b> ${escapeHtml(projText)} | <b>จำนวน:</b> ${filteredEmps.length} คน</div>
+                    <div><b>พิมพ์เมื่อ:</b> ${escapeHtml(printDateStr)}</div>
+                </div>
+            </div>
+            <div class="doc-legend">
+                <div><b>เวลามาตรฐาน:</b> ${escapeHtml(workStart)}-${escapeHtml(workEnd)} • <b>OFF</b> = หยุดประจำสัปดาห์ • <b>นข</b> = วันหยุดนักขัตฤกษ์</div>
+                <div><b>สัญลักษณ์:</b> <span class="st-late">L: X น.</span> = มาสาย • <span class="st-ot">OT: X ชม.</span> = ล่วงเวลา • <span class="st-abs">A/ลา</span> = ขาด/ลา • <span class="st-inc">!</span> = สแกนไม่ครบ</div>
+            </div>
+        </div>
+        <div>
+            ${empBlocksHtml}
+        </div>
+        <div class="doc-footer">
+            <div>
+                <div><b>หมายเหตุ:</b> * รายการหักประมาณการ (กองทุนสงเคราะห์, ประกันสังคม, เบิกสำรอง) เป็นยอดประมาณการเบื้องต้น ไม่ใช่ payroll จริง</div>
+                <div>* กรณีเวลาสแกนไม่ครบ (มีเครื่องหมาย !) กรุณาแนบใบรับรองเวลาทำงานส่งฝ่ายบุคคลก่อนวันปิดรอบบัญชี</div>
+            </div>
+            <div class="sig-row">
+                <div class="sig-item"><div class="sig-line"></div><div>ผู้จัดทำ / ธุรการ</div></div>
+                <div class="sig-item"><div class="sig-line"></div><div>หัวหน้างาน / โครงการ</div></div>
+                <div class="sig-item"><div class="sig-line"></div><div>ฝ่ายบุคคล (HR)</div></div>
+            </div>
+        </div>
+    </div>
+    <script>
+        window.addEventListener('load', () => {
+            setTimeout(() => { window.print(); }, 500);
+        });
+    <\/script>
+</body>
+</html>`;
+
+                if (collectOnly) return printHtml;
+
+                printWin.document.open();
+                printWin.document.write(printHtml);
+                printWin.document.close();
+                printWin.focus && printWin.focus();
+            } catch (err) {
+                if (printWin && !printWin.closed) printWin.close();
+                console.error('[printMatrixTimecards error]', err);
+                showToast('เกิดข้อผิดพลาดในการพิมพ์ใบบันทึกเวลา: ' + err.message, 'error');
             }
         }
 
