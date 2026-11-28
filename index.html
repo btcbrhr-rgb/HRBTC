@@ -22900,26 +22900,40 @@ async function loadAdminEmployees() {
                 const department = getLeaveSummaryDepartment(employee);
                 const position = (employee['ตำแหน่ง'] || employee.position || '').toString().trim();
                 const refNo = getLeaveWarningReference(record);
-                const printable = `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${escapeHtml(refNo)}</title>
+                const companyName = (typeof getCompanyInfo === 'function' ? getCompanyInfo().name : '') || 'บริษัท บุรีรัมย์ธงชัยก่อสร้าง จำกัด';
+                const printDateStr = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+                const printable = `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${escapeHtml(refNo)} - หนังสือตักเตือนพนักงาน</title>
+                <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@500;600;700&family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet">
                 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
                 <style>
                     * { box-sizing: border-box; }
-                    @page{size:A4;margin:22mm}
-                    body{font-family:'Sarabun',Tahoma,"Noto Sans Thai",sans-serif;background:#e2e8f0;color:#1e293b;font-size:16px;line-height:1.8;margin:0;padding:12px}
+                    @page{size:A4 portrait;margin:12mm 14mm}
+                    body{font-family:'Sarabun',sans-serif;background:#e2e8f0;color:#0f172a;font-size:13px;line-height:1.55;margin:0;padding:12px}
                     .hr-print-topbar{max-width:210mm}
-                    .hr-print-sheet{max-width:210mm;margin:0 auto;padding:20mm 22mm}
+                    .hr-print-sheet{max-width:210mm;margin:0 auto;padding:16px 20px}
                     @media print{body{background:#fff!important;padding:0!important}}
                     ${_getPopupPrintButtonCss()}
-                    h1{text-align:center;font-size:22px;margin:0 0 8px} .ref{text-align:right;font-size:13px;color:#475569}
-                    .box{border:1px solid #cbd5e1;border-radius:8px;padding:16px;margin:18px 0}.row{margin:7px 0}
-                    .reason{white-space:pre-wrap;min-height:90px}.signatures{display:flex;justify-content:space-between;gap:30px;margin-top:64px;text-align:center}
-                    .signature{width:45%;border-top:1px solid #64748b;padding-top:8px}.notice{font-size:11px;color:#64748b;margin-top:36px}
+                    .doc-head{border-bottom:2.5px solid #0E3A5D;padding-bottom:8px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+                    .doc-company{font-family:'Prompt','Sarabun',sans-serif;font-size:15px;font-weight:800;color:#0E3A5D}
+                    .doc-title{font-family:'Prompt','Sarabun',sans-serif;font-size:16px;font-weight:700;color:#0f172a;margin-top:2px}
+                    .doc-meta-box{background:#f1f5f9;border:1px solid #cbd5e1;border-radius:4px;padding:6px 10px;font-size:11px;text-align:right;line-height:1.45;color:#334155}
+                    .doc-sec-title{font-size:12px;font-weight:700;color:#0E3A5D;background:#f1f5f9;border-left:4px solid #0E3A5D;padding:5px 10px;border-radius:3px;margin:12px 0 8px}
+                    .info-table{width:100%;border-collapse:collapse;margin-bottom:12px;font-size:12.5px}
+                    .info-table th,.info-table td{border:1px solid #cbd5e1;padding:7px 10px;text-align:left;vertical-align:top}
+                    .info-table th{background:#f8fafc;color:#334155;font-weight:700;width:24%}
+                    .reason-box{white-space:pre-wrap;min-height:86px;color:#0f172a;line-height:1.6}
+                    .sig-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:26px;text-align:center;break-inside:avoid;page-break-inside:avoid}
+                    .sig-box{border:1px solid #cbd5e1;border-radius:4px;padding:12px 10px;background:#fafafa}
+                    .sig-title{font-size:11.5px;font-weight:700;color:#0f172a;margin-bottom:44px}
+                    .sig-line{font-size:11px;color:#475569}
+                    .sig-sub{font-size:10.5px;color:#64748b;margin-top:4px}
+                    .doc-note{margin-top:16px;border:1px solid #cbd5e1;border-radius:4px;padding:8px 12px;background:#f8fafc;font-size:11px;color:#475569;line-height:1.45}
                 </style></head><body>
                     <div class="hr-print-topbar no-print">
                         <div class="hr-print-brand">
                             <span class="hr-print-badge">HRBTC</span>
                             <div>
-                                <div class="hr-print-title">บันทึกข้อมูลหนังสือตักเตือนพนักงาน (A4)</div>
+                                <div class="hr-print-title">บันทึกข้อมูลหนังสือตักเตือนพนักงาน (A4 แนวตั้ง)</div>
                                 <div class="hr-print-sub">เลขอ้างอิงระบบ: ${escapeHtml(refNo)}</div>
                             </div>
                         </div>
@@ -22929,23 +22943,64 @@ async function loadAdminEmployees() {
                         </div>
                     </div>
                     <div class="hr-print-sheet">
-                    <div class="ref">เลขอ้างอิงระบบ: ${escapeHtml(refNo)}</div>
-                    <h1>บันทึกข้อมูลหนังสือตักเตือนพนักงาน</h1>
-                    <p>วันที่ออกเอกสาร: ${escapeHtml(formatThaiDateShort(record.issued_date) || '-')}</p>
-                    <div class="box">
-                        <div class="row"><strong>รหัสพนักงาน:</strong> ${escapeHtml(record.emp_id || '-')}</div>
-                        <div class="row"><strong>ชื่อ-สกุล:</strong> ${escapeHtml(employee['ชื่อ-นามสกุล'] || 'ไม่พบข้อมูลพนักงาน')}</div>
-                        <div class="row"><strong>ตำแหน่ง:</strong> ${escapeHtml(position || '—')}</div>
-                        <div class="row"><strong>แผนก:</strong> ${escapeHtml(department || 'ไม่มีข้อมูลในระบบ')}</div>
-                        <div class="row"><strong>ประเภท/ระดับตามเอกสาร:</strong> ${escapeHtml(record.warning_type || '-')}</div>
-                        <div class="row"><strong>รายละเอียด/เหตุผล:</strong><div class="reason">${escapeHtml(record.reason || '-')}</div></div>
-                    </div>
-                    <p><strong>สถานะการรับทราบ:</strong> ${escapeHtml(record.acknowledgment_status || 'รอรับทราบ')}</p>
-                    <p><strong>ผู้รับทราบ/ผู้บันทึก:</strong> ${escapeHtml(record.acknowledged_by || '—')}　
-                    <strong>วันที่:</strong> ${escapeHtml(formatThaiDateShort(record.acknowledgment_date) || '—')}</p>
-                    <p><strong>หมายเหตุ:</strong> ${escapeHtml(record.acknowledgment_note || '—')}</p>
-                    <div class="signatures"><div class="signature">ผู้รับเอกสาร / ลูกจ้าง</div><div class="signature">ผู้แทนนายจ้าง / ผู้บันทึก</div></div>
-                    <p class="notice">เอกสารพิมพ์จากข้อมูลในทะเบียนระบบ เลขอ้างอิงนี้สร้างจาก ID ของรายการ ไม่ใช่เลขที่หนังสือเดิม และไม่ใช้แทนเอกสารต้นฉบับ กรุณาตรวจสอบความถูกต้องและเอกสารจริงก่อนนำไปใช้</p>
+                        <div class="doc-head">
+                            <div>
+                                <div class="doc-company">${escapeHtml(companyName)}</div>
+                                <div class="doc-title">บันทึกข้อมูลหนังสือตักเตือนพนักงาน</div>
+                            </div>
+                            <div class="doc-meta-box">
+                                <div><b>เลขอ้างอิง:</b> ${escapeHtml(refNo)}</div>
+                                <div><b>วันที่ออกเอกสาร:</b> ${escapeHtml(formatThaiDateShort(record.issued_date) || '-')}</div>
+                                <div><b>พิมพ์เมื่อ:</b> ${escapeHtml(printDateStr)}</div>
+                            </div>
+                        </div>
+
+                        <div class="doc-sec-title">1. ข้อมูลพนักงานและรายละเอียดหนังสือตักเตือน</div>
+                        <table class="info-table">
+                            <tr>
+                                <th>รหัสพนักงาน</th><td><b>${escapeHtml(record.emp_id || '-')}</b></td>
+                                <th>ชื่อ-สกุล</th><td><b>${escapeHtml(employee['ชื่อ-นามสกุล'] || 'ไม่พบข้อมูลพนักงาน')}</b></td>
+                            </tr>
+                            <tr>
+                                <th>ตำแหน่ง</th><td>${escapeHtml(position || '—')}</td>
+                                <th>แผนก/ฝ่าย</th><td>${escapeHtml(department || 'ไม่มีข้อมูลในระบบ')}</td>
+                            </tr>
+                            <tr>
+                                <th>ประเภท/ระดับเอกสาร</th><td colspan="3"><b>${escapeHtml(record.warning_type || '-')}</b></td>
+                            </tr>
+                            <tr>
+                                <th>รายละเอียด / เหตุผล</th><td colspan="3"><div class="reason-box">${escapeHtml(record.reason || '-')}</div></td>
+                            </tr>
+                        </table>
+
+                        <div class="doc-sec-title">2. บันทึกสถานะการรับทราบ</div>
+                        <table class="info-table">
+                            <tr>
+                                <th>สถานะการรับทราบ</th><td><b>${escapeHtml(record.acknowledgment_status || 'รอรับทราบ')}</b></td>
+                                <th>วันที่รับทราบ</th><td>${escapeHtml(formatThaiDateShort(record.acknowledgment_date) || '—')}</td>
+                            </tr>
+                            <tr>
+                                <th>ผู้รับทราบ / ผู้บันทึก</th><td>${escapeHtml(record.acknowledged_by || '—')}</td>
+                                <th>หมายเหตุ</th><td>${escapeHtml(record.acknowledgment_note || '—')}</td>
+                            </tr>
+                        </table>
+
+                        <div class="sig-grid">
+                            <div class="sig-box">
+                                <div class="sig-title">ผู้รับเอกสาร / ลูกจ้าง</div>
+                                <div class="sig-line">( .............................................................. )</div>
+                                <div class="sig-sub">วันที่ ......... / ......... / .............</div>
+                            </div>
+                            <div class="sig-box">
+                                <div class="sig-title">ผู้แทนนายจ้าง / ผู้บันทึก</div>
+                                <div class="sig-line">( .............................................................. )</div>
+                                <div class="sig-sub">วันที่ ......... / ......... / .............</div>
+                            </div>
+                        </div>
+
+                        <div class="doc-note">
+                            <b>หมายเหตุ:</b> เอกสารพิมพ์จากข้อมูลในทะเบียนระบบ เลขอ้างอิงนี้สร้างจาก ID ของรายการ ไม่ใช่เลขที่หนังสือเดิม และไม่ใช้แทนเอกสารต้นฉบับ กรุณาตรวจสอบความถูกต้องและเอกสารจริงก่อนนำไปใช้
+                        </div>
                     </div>
                 </body></html>`;
                 _openPrintHtmlWindow(printable, { openerNull: true, autoPrintDelayMs: 250 });
