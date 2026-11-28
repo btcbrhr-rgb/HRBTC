@@ -976,6 +976,14 @@
             transition: border-color 0.2s ease, box-shadow 0.2s ease;
         }
 
+        /* ป้องกัน native arrow ของ <select> ซ้อนกับ custom chevron icon — บังคับ appearance:none ทุก select ทั้งระบบ */
+        select {
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+            padding-right: 2rem; /* เว้นที่ให้ custom chevron icon */
+        }
+
         input:focus, select:focus, textarea:focus {
             border-color: #2563eb;
             box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
@@ -3772,7 +3780,7 @@
 
     <!-- === [แผงเมนูป๊อปอัป: เมนูอื่นๆ] === -->
     <div id="more-menu-panel"
-        class="absolute bottom-16 right-4 bg-white rounded-2xl border border-slate-100 shadow-xl p-3 w-48 space-y-1 z-40 hidden transition-all">
+        class="fixed bottom-20 right-4 bg-white rounded-2xl border border-slate-100 shadow-xl p-3 w-48 space-y-1 z-[200] hidden transition-all">
         <button onclick="selectMoreMenu('advance')"
             class="w-full text-left flex items-center gap-2.5 px-2.5 py-2 hover:bg-slate-50 rounded-xl text-xs text-slate-700">
             <span class="w-7 h-7 rounded-lg bg-amber-50 flex items-center justify-center text-amber-600"><i
@@ -6264,7 +6272,7 @@
                 <div class="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm space-y-3">
                     <div class="border-b border-slate-100 pb-2">
                         <h3 class="text-sm font-extrabold text-slate-800">สัดส่วนโครงสร้างค่าใช้จ่ายแรงงานรวม</h3>
-                        <p class="text-[10px] text-slate-400 font-medium">สัดส่วนค่าจ้างหลักเทียบกับโอทีและสวัสดิการสอยย่อย</p>
+                        <p class="text-[10px] text-slate-400 font-medium">สัดส่วนค่าจ้างหลักเทียบกับโอทีและสวัสดิการย่อย</p>
                     </div>
                     
                     <div class="flex flex-col items-center justify-center space-y-4 py-2">
@@ -18876,6 +18884,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     if (sec) sec.classList.add("hidden");
                 });
 
+                // รีเซ็ต scroll ไปบนสุดของ workspace ทุกครั้งที่สลับแท็บ
+                const wsEl = document.querySelector('#admin-app .admin-workspace-content');
+                if (wsEl) wsEl.scrollTop = 0;
+
                 // ล้างปุ่มเมนูเดิมทั้งหมด + ไฮไลต์ปุ่มที่เปิด (Left Bar Indicator) — จุดคุมเดียว setAdminSidebarHighlight
                 const activeBtn = setAdminSidebarHighlight(tabId);
 
@@ -18941,7 +18953,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         const cacheKey = `pc_data_${currentMonth}`;
                         const cached = window.__pcDataCache && window.__pcDataCache[cacheKey];
                         const isCacheFresh = cached && cached.attendanceData && (Date.now() - cached.ts) < 180000;
-                        if ((!isCacheFresh || isCurMonth) && typeof loadSheetData === 'function' && !window.__isLoadingSheetData) {
+                        if (!isCacheFresh && typeof loadSheetData === 'function' && !window.__isLoadingSheetData) {
                             loadSheetData();
                         }
                     } else if (typeof initializeProjectCostPage === 'function') {
@@ -18965,7 +18977,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         const cacheKey = `pc_data_${currentMonth}`;
                         const cached = window.__pcDataCache && window.__pcDataCache[cacheKey];
                         const isCacheFresh = cached && cached.attendanceData && (Date.now() - cached.ts) < 180000;
-                        if ((!isCacheFresh || isCurMonth) && typeof loadSheetData === 'function' && !window.__isLoadingSheetData) {
+                        if (!isCacheFresh && typeof loadSheetData === 'function' && !window.__isLoadingSheetData) {
                             loadSheetData();
                         }
                     } else if (typeof initializeProjectCostPage === 'function') {
@@ -20832,6 +20844,14 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 setStatValue('adv-stat-total', c.advance?.total ?? 0);
                 setStatValue('adv-stat-today', c.advance?.today ?? 0);
                 setStatValue('adv-stat-soon', (c.advance?.oneDay ?? 0) + (c.advance?.threeDays ?? 0));
+                // คิด approved count จากข้อมูลจริง (_adminAllAdvanceRecords)
+                if (Array.isArray(window._adminAllAdvanceRecords) && window._adminAllAdvanceRecords.length > 0) {
+                    const advApproved = window._adminAllAdvanceRecords.filter(r => {
+                        const s = r['สถานะ'] || '';
+                        return s && s !== 'รออนุมัติ' && s !== 'รอตรวจสอบ' && !s.includes('ไม่') && !s.includes('ปฏิเสธ');
+                    }).length;
+                    setStatValue('adv-stat-approved', advApproved.toLocaleString());
+                }
             }
 
             function setStatValue(id, val) {
@@ -28058,7 +28078,7 @@ async function loadAdminEmployees() {
                     }
 
                     body.innerHTML = rows.map(r => {
-                        const timeStr = r.created_at ? String(r.created_at).replace('T', ' ').slice(0, 19) : '-';
+                        const timeStr = r.created_at ? new Date(r.created_at).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : '-';
                         const empId = String(r.emp_id || '-');
                         const empName = String(r.emp_name || '');
                         const empDisplay = empName
@@ -28385,7 +28405,7 @@ function closeEmployeeModal() {
                         if (isOnline) onlineCount++;
                         totalRecords += (d.totalRecordsPushed || 0);
 
-                        const lastHb = d.lastHeartbeat ? new Date(d.lastHeartbeat).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : '-';
+                        const lastHb = d.lastHeartbeat ? new Date(d.lastHeartbeat).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'short', timeStyle: 'short' }) : '-';
                         const statusBadge = isOnline
                             ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-100 text-emerald-700 text-[10px] font-bold rounded-full"><span class="w-1.5 h-1.5 bg-emerald-500 rounded-full"></span>ออนไลน์</span>'
                             : '<span class="inline-flex items-center gap-1 px-2 py-0.5 bg-rose-100 text-rose-700 text-[10px] font-bold rounded-full"><span class="w-1.5 h-1.5 bg-rose-500 rounded-full"></span>ออฟไลน์</span>';
