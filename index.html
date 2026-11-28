@@ -15717,20 +15717,65 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
                 return 0;
             }
-            // 🔧 Centralized: คำนวณสถานะจากเวลาเข้า/ออก
+            // 🔧 แปลง "HH:MM" หรือ "HH:MM:SS" เป็นนาทีจากเที่ยงคืน (-1 ถ้าไม่มี/ไม่ถูกต้อง)
+            function _parseHHMMToMinutes(timeStr) {
+                if (!timeStr || timeStr === '--:--' || timeStr === '-') return -1;
+                const m = String(timeStr).trim().match(/(\d{1,2}):(\d{2})/);
+                if (!m) return -1;
+                const h = parseInt(m[1], 10);
+                const min = parseInt(m[2], 10);
+                if (!Number.isFinite(h) || !Number.isFinite(min)) return -1;
+                return h * 60 + min;
+            }
+            // 🔧 Centralized: คำนวณสถานะจากเวลาเข้า/ออก (อ้างอิง Settings ทั้งหมด: สายครึ่งวัน + ช่วงเข้า/ออกพักเที่ยง)
             function _calcStatusFromTimes(timeInStr, timeOutStr) {
-                if (timeInStr && timeOutStr) {
+                const inMin = _parseHHMMToMinutes(timeInStr);
+                const outMin = _parseHHMMToMinutes(timeOutStr);
+                const hasIn = inMin >= 0;
+                const hasOut = outMin >= 0;
+
+                if (hasIn && hasOut) {
                     const s = safeGetSettings();
                     const late = _calcLateFromTimeIn(timeInStr); // late_minutes รวม lateBaseMinutes (นิยามเดียวทุกฝั่ง)
-                    if (late > 0) {
-                        // 🔧 ใช้ lateHalfDayThreshold จาก Settings — เปรียบเทียบค่า late (รวม base) เหมือน Code.gs/Python
-                        const threshold = parseInt(s.lateHalfDayThreshold) || 240;
-                        return late >= threshold ? 'สายครึ่งวัน' : 'สาย';
+                    const halfDayThreshold = parseInt(s.lateHalfDayThreshold, 10) || 240;
+                    const halfDayOutMax = _parseHHMMToMinutes(s.halfDayOutLunchMaxStr || '13:30');
+                    const halfDayInMin = _parseHHMMToMinutes(s.halfDayInLunchMinStr || '11:30');
+
+                    // 1. มาสายเกินเกณฑ์สายครึ่งวัน → สายครึ่งวัน (LH)
+                    if (late > 0 && late >= halfDayThreshold) {
+                        return 'สายครึ่งวัน';
                     }
+                    // 2. เข้างานในช่วงพักเที่ยง/ครึ่งบ่ายตามที่ตั้งค่า → ทำงานครึ่งวันบ่าย
+                    if (halfDayInMin >= 0 && inMin >= halfDayInMin) {
+                        return 'ทำงานครึ่งวันบ่าย';
+                    }
+                    // 3. ออกงานภายในเวลาสูงสุดครึ่งเช้า (เช่น 08:11 → 12:10) — ป้องกันกะข้ามคืนด้วย outMin >= inMin
+                    if (halfDayOutMax >= 0 && outMin >= inMin && outMin <= halfDayOutMax) {
+                        return 'ทำงานครึ่งวันเช้า';
+                    }
+                    if (late > 0) return 'สาย';
                     return 'ปกติ';
-                } else if (timeInStr && !timeOutStr) return 'MO';
-                else if (!timeInStr && timeOutStr) return 'MI';
+                } else if (hasIn && !hasOut) return 'MO';
+                else if (!hasIn && hasOut) return 'MI';
                 return 'ขาด';
+            }
+            // 🔧 ประเมินสถานะจริงเมื่ออ่านจาก DB: อัปเดตกรณี status เป็นค่าพื้นฐาน (ว่าง/ปกติ/W/สาย/L) แต่เวลาเข้า-ออกตรงเกณฑ์สายหรือครึ่งวัน
+            function _resolveEffectiveAttendanceStatus(storedStatus, timeInStr, timeOutStr, lateMins) {
+                const s = String(storedStatus || '').trim();
+                const inMin = _parseHHMMToMinutes(timeInStr);
+                const outMin = _parseHHMMToMinutes(timeOutStr);
+                if (!s) return _calcStatusFromTimes(timeInStr, timeOutStr);
+                const norm = typeof normalizeStatusCode === 'function' ? normalizeStatusCode(s) : s;
+                if (norm === 'W' || norm === 'L') {
+                    if (inMin >= 0 && outMin >= 0) {
+                        return _calcStatusFromTimes(timeInStr, timeOutStr);
+                    }
+                    if (lateMins > 0) {
+                        const threshold = parseInt(safeGetSettings().lateHalfDayThreshold, 10) || 240;
+                        return lateMins >= threshold ? 'สายครึ่งวัน' : 'สาย';
+                    }
+                }
+                return s;
             }
             // 🔧 Centralized: คำนวณหักเงินสาย (บาท)
             function _calcPenaltyBaht(timeInStr) {
@@ -16059,21 +16104,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     const ot = parseFloat(rec["ชั่วโมง OT"] || 0);
                     let status = (rec["สถานะสรุป"] || "").toString().trim() || "ปกติ";
 
-                    // ถ้า `สถานะสรุป` ยังเป็นค่า default หรือว่าง ให้ตรวจสอบครึ่งวันจากเวลาเข้า-ออก
-                    if (status === "ปกติ" && timeIn !== "--:--" && timeOut !== "--:--") {
-                        const inParts = timeIn.split(":");
-                        const outParts = timeOut.split(":");
-                        if (inParts.length >= 2 && outParts.length >= 2) {
-                            const inMin = parseInt(inParts[0], 10) * 60 + parseInt(inParts[1], 10);
-                            const outMin = parseInt(outParts[0], 10) * 60 + parseInt(outParts[1], 10);
-                            if (!isNaN(inMin) && !isNaN(outMin)) {
-                                if (outMin <= 810) {
-                                    status = 'ทำงานครึ่งวันเช้า';
-                                } else if (inMin >= 690) {
-                                    status = 'ทำงานครึ่งวันบ่าย';
-                                }
-                            }
-                        }
+                    // ถ้า `สถานะสรุป` ยังเป็นค่า default หรือสาย ให้ตรวจสอบครึ่งวันตาม System Settings จริง
+                    if ((status === "ปกติ" || status === "W" || status === "สาย" || status === "L") && timeIn !== "--:--" && timeOut !== "--:--") {
+                        status = _calcStatusFromTimes(timeIn, timeOut);
                     }
 
                     // ─── การกั้นส่วนแบ่งเดือน (Month Grouping Header) ───
@@ -20869,9 +20902,14 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         body: JSON.stringify(payload),
                         timeout: 60000
                     });
+                    if (!result || result.status !== 'success') {
+                        throw new Error((result && result.message) || 'อัปเดตเวลาลงตารางไม่สำเร็จ');
+                    }
 
                     // 3. รีเฟรชตารางเวลางาน 12 เดือนและข้อมูลระบบทันที
                     yearlyMonthDataCache = {};
+                    if (window.__pcDataCache) window.__pcDataCache = {};
+                    window.__attendanceCycleCache = null;
                     if (typeof loadYearlyAttendanceOverview === 'function') {
                         loadYearlyAttendanceOverview();
                     }
@@ -20949,6 +20987,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     correctionCheckboxes.forEach(cb => cb.checked = false);
                     updateBatchButtons();
 
+                    yearlyMonthDataCache = {};
+                    if (window.__pcDataCache) window.__pcDataCache = {};
+                    window.__attendanceCycleCache = null;
                     await loadAdminApprovals();
                     await loadAllData();
                 } catch (err) {
@@ -26262,58 +26303,9 @@ async function loadAdminEmployees() {
                             }
                         }
 
-                        // ⚡ FAST PATH FOR CORRECTION BATCH: Bulk Supabase update + Single Batch GAS call (<100ms UI response)
+                        // Process time correction decisions through GAS first so status guard never skips updating time_records.
                         if (batchOperationType === 'correction' && supabaseClient) {
                             try {
-                                const updateData = {
-                                    status: status,
-                                    approved_by: approvedBy,
-                                    approved_at: getTodayDateString(),
-                                    updated_at: new Date().toISOString()
-                                };
-                                if (note) updateData.notes = note;
-
-                                // Bulk PATCH แต่ละแถว (time_corrections มี PK composite emp_id+date ไม่ใช่ single id)
-                                // ใช้ Promise.all แทนการวนทีละใบเพื่อความเร็ว
-                                const patchResults = await Promise.all(
-                                    items.map(it =>
-                                        supabaseClient.from('time_corrections').update(updateData)
-                                            .eq('emp_id', it.empId).eq('date', it.date)
-                                    )
-                                );
-                                const firstErr = patchResults.find(r => r && r.error);
-                                if (firstErr && firstErr.error && (updateData.approved_by || updateData.approved_at)) {
-                                    // Fallback ถ้า column approved_by/approved_at ยังไม่มี
-                                    console.warn('[adminDecision batch correction fallback]', firstErr.error);
-                                    const updateData2 = { status: status, updated_at: new Date().toISOString() };
-                                    if (note) updateData2.notes = note;
-                                    await Promise.all(
-                                        items.map(it =>
-                                            supabaseClient.from('time_corrections').update(updateData2)
-                                                .eq('emp_id', it.empId).eq('date', it.date)
-                                        )
-                                    );
-                                }
-
-                                // ⚡ Optimistic UI: ลบแถว เคลียร์ selection ปิด modal ทันที (<100ms)
-                                items.forEach(it => removeApprovalPendingRow('correction', it.rowKey));
-                                selectedCorrectionItems.clear();
-                                updateBatchButtons();
-                                const selectAllCorr = document.getElementById('select-all-correction');
-                                if (selectAllCorr) selectAllCorr.checked = false;
-                                document.querySelectorAll('.correction-checkbox').forEach(cb => cb.checked = false);
-
-                                hideApprovalProcessingOverlay();
-                                closeDecisionModal();
-                                showToast(`✅ ${baseVerb}สำเร็จทั้งหมด ${total} รายการ`, "success");
-                                updateApprovalStatCards();
-                                if (typeof renderAdminDashboardPending === 'function') renderAdminDashboardPending();
-                                if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
-                                if (typeof RealtimeSyncManager !== 'undefined' && RealtimeSyncManager.broadcast) {
-                                    RealtimeSyncManager.broadcast('time_corrections', 'UPDATE', { status });
-                                }
-
-                                // ⚡ Single Batch Payload to GAS in background (Reconcile time_records + LINE + Audit Log)
                                 const corrBatchPayload = {
                                     action: "approveTimeCorrection",
                                     status: status,
@@ -26322,21 +26314,65 @@ async function loadAdminEmployees() {
                                     adminId: currentEmployeeId,
                                     requests: items.map(it => ({ empId: it.empId, date: it.date }))
                                 };
-                                fetchWithTimeout(SERVER_API_URL, {
+                                const response = await fetchWithTimeout(SERVER_API_URL, {
                                     method: "POST",
                                     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                                     body: JSON.stringify(corrBatchPayload),
                                     timeout: 60000
-                                }).then(() => {
-                                    // หลัง GAS Reconcile เสร็จ ล้าง cache ตารางเวลา
-                                    if (window.__pcDataCache) window.__pcDataCache = {};
-                                    window.__attendanceCycleCache = null;
-                                    if (typeof loadYearlyAttendanceOverview === 'function') loadYearlyAttendanceOverview();
-                                }).catch(e => console.warn('[adminDecision batch correction background GAS reconcile error]', e));
+                                });
+                                if (!response || typeof response !== 'object') {
+                                    throw new Error('ตอบรับจากเซิร์ฟเวอร์ผิดรูปแบบ');
+                                }
+                                const processedItems = Array.isArray(response.data && response.data.processedItems)
+                                    ? response.data.processedItems
+                                    : null;
+                                const isAllOk = response.status === 'success';
+                                const isPartialOk = response.status === 'partial_success';
+                                if (!isAllOk && !isPartialOk) {
+                                    throw new Error(response.message || 'ไม่สามารถอนุมัติคำขอแก้ไขเวลาได้');
+                                }
+
+                                const processedSet = processedItems
+                                    ? new Set(processedItems.map(p => `${p.empId}::${p.date}`))
+                                    : null;
+                                const succeededItems = processedSet
+                                    ? items.filter(it => processedSet.has(it.rowKey))
+                                    : (isAllOk ? items : []);
+                                successCount = processedSet ? succeededItems.length : total;
+                                failedCount = Math.max(0, total - successCount);
+
+                                succeededItems.forEach(it => removeApprovalPendingRow('correction', it.rowKey));
+                                selectedCorrectionItems.clear();
+                                updateBatchButtons();
+                                const selectAllCorr = document.getElementById('select-all-correction');
+                                if (selectAllCorr) selectAllCorr.checked = false;
+                                document.querySelectorAll('.correction-checkbox').forEach(cb => cb.checked = false);
+
+                                hideApprovalProcessingOverlay();
+                                closeDecisionModal();
+                                if (failedCount === 0) {
+                                    showToast(`✅ ${baseVerb}และอัปเดตเวลาใหม่สำเร็จทั้งหมด ${successCount}/${total} รายการ`, "success");
+                                } else {
+                                    showToast(`⚠️ ${baseVerb}สำเร็จ ${successCount}/${total}; ไม่สำเร็จ ${failedCount} รายการ`, "warning");
+                                }
+                                updateApprovalStatCards();
+                                if (typeof renderAdminDashboardPending === 'function') renderAdminDashboardPending();
+                                if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
+                                if (typeof RealtimeSyncManager !== 'undefined' && RealtimeSyncManager.broadcast) {
+                                    RealtimeSyncManager.broadcast('time_corrections', 'UPDATE', { status });
+                                }
+                                if (window.__pcDataCache) window.__pcDataCache = {};
+                                window.__attendanceCycleCache = null;
+                                yearlyMonthDataCache = {};
+                                if (typeof loadYearlyAttendanceOverview === 'function') loadYearlyAttendanceOverview();
+                                if (typeof loadSheetData === 'function' && typeof activeTab !== 'undefined') loadSheetData();
 
                                 return;
                             } catch (sbBulkCorrErr) {
-                                console.warn('[adminDecision batch correction direct bulk error, falling back to sequential]', sbBulkCorrErr);
+                                console.warn('[adminDecision batch correction GAS error]', sbBulkCorrErr);
+                                hideApprovalProcessingOverlay();
+                                showToast(`❌ ${baseVerb}แก้ไขเวลาไม่สำเร็จ: ${sbBulkCorrErr.message || sbBulkCorrErr}`, "error");
+                                return;
                             }
                         }
 
@@ -26679,63 +26715,9 @@ async function loadAdminEmployees() {
                                 }
                             }
 
-                            // ⚡ Direct Supabase Sync for CORRECTION (Instant UI response <100ms)
-                            if (type === 'correction' && supabaseClient) {
-                                try {
-                                    const empId = data["รหัสพนักงาน"];
-                                    const date = data["วันที่"];
-                                    if (empId && date) {
-                                        const updateData = {
-                                            status: approvedStatus,
-                                            updated_at: new Date().toISOString()
-                                        };
-                                        if (approvedBy) updateData.approved_by = approvedBy;
-                                        if (approvedStatus === 'อนุมัติแล้ว') updateData.approved_at = getTodayDateString();
-                                        if (note) updateData.notes = note;
-
-                                        const { error: sbCorrErr } = await supabaseClient.from('time_corrections').update(updateData)
-                                            .eq('emp_id', empId).eq('date', date);
-
-                                        // Fallback ถ้า column approved_by/approved_at ยังไม่มีใน Supabase
-                                        if (sbCorrErr && (updateData.approved_by || updateData.approved_at)) {
-                                            console.warn('[adminDecision single correction fallback]', sbCorrErr);
-                                            const ud2 = { status: approvedStatus, updated_at: new Date().toISOString() };
-                                            if (note) ud2.notes = note;
-                                            await supabaseClient.from('time_corrections').update(ud2).eq('emp_id', empId).eq('date', date);
-                                        }
-
-                                        // ⚡ Optimistic UI: ปิด modal ทันที ไม่รอ GAS
-                                        hideApprovalProcessingOverlay();
-                                        showToast(`✅ พิจารณาคำร้องเสร็จสิ้น`, "success");
-                                        const rowKey = adminCurrentDecisionData?.rowKey || getApprovalRowKey(type, data);
-                                        closeDecisionModal();
-                                        removeApprovalPendingRow(type, rowKey);
-                                        updateApprovalStatCards();
-                                        if (typeof renderAdminDashboardPending === 'function') renderAdminDashboardPending();
-                                        if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
-                                        if (typeof RealtimeSyncManager !== 'undefined' && RealtimeSyncManager.broadcast) {
-                                            RealtimeSyncManager.broadcast('time_corrections', 'UPDATE', { status: approvedStatus });
-                                        }
-
-                                        // ⚡ Background GAS: Reconcile time_records + LINE notify + Audit Log
-                                        fetchWithTimeout(url, {
-                                            method: "POST",
-                                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                                            body: JSON.stringify(payload),
-                                            timeout: 60000
-                                        }).then(() => {
-                                            // ล้าง cache ตารางเวลาหลัง GAS Reconcile เสร็จ
-                                            if (window.__pcDataCache) window.__pcDataCache = {};
-                                            window.__attendanceCycleCache = null;
-                                            if (typeof loadYearlyAttendanceOverview === 'function') loadYearlyAttendanceOverview();
-                                        }).catch(e => console.warn('[adminDecision single correction background GAS reconcile error]', e));
-
-                                        return;
-                                    }
-                                } catch (sbCorrEx) {
-                                    console.warn('[adminDecision single correction direct update error]', sbCorrEx);
-                                }
-                            }
+                            // 🔒 สำหรับคำขอแก้ไขเวลา (correction): ต้องให้ GAS adminApproveTimeCorrection() ทำงานก่อน
+                            // ห้ามเขียน time_corrections.status = 'อนุมัติแล้ว' ลง Supabase ล่วงหน้า เพราะ GAS จะเห็นว่าสถานะไม่ใช่ 'รออนุมัติ' แล้วข้ามการอัปเดตเวลาใหม่ลง time_records!
+                            // (ปล่อยให้ตกลงไปเรียก fetchWithTimeout(url, payload) ด้านล่างโดยตรง และเมื่อสำเร็จจะล้าง cache / รีเฟรชตารางให้ทันที)
 
                             // ⚡ Direct Supabase Sync for advance (Instant UI response <100ms)
                             if (type === 'advance' && supabaseClient) {
@@ -29951,21 +29933,12 @@ function closeEmployeeModal() {
                                 const status = rec.status;
                                 const duplicates = rec.duplicates || 0;
 
-                                // คำนวณสถานะแบบละเอียด
+                                // คำนวณสถานะแบบละเอียดตาม System Settings จริง
                                 const inTime = clockIn !== "-" ? clockIn : null;
                                 const outTime = clockOut !== "-" ? clockOut : null;
-                                let statusLabel = 'ปกติ';
-
-                                if (inTime && outTime) {
-                                    const inMin = parseInt(inTime.split(':')[0]) * 60 + parseInt(inTime.split(':')[1]);
-                                    const outMin = parseInt(outTime.split(':')[0]) * 60 + parseInt(outTime.split(':')[1]);
-                                    if (outMin <= 810) statusLabel = 'ทำงานครึ่งวันเช้า';
-                                    else if (inMin >= 690) statusLabel = 'ทำงานครึ่งวันบ่าย';
-                                    else statusLabel = 'ปกติ';
-                                }
-
-                                if (status === 'MI') statusLabel = 'ลืมลงชื่อเข้า';
-                                else if (status === 'MO') statusLabel = 'ลืมลงชื่อออก';
+                                let statusLabel = (status === 'MI')
+                                    ? 'ลืมลงชื่อเข้า'
+                                    : (status === 'MO' ? 'ลืมลงชื่อออก' : _calcStatusFromTimes(inTime || '', outTime || ''));
 
                                 const matchKey = (empId || '').toString().trim().toUpperCase() + '|' + (date || '').toString().trim();
                                 const corr = (typeof yearlyCorrectionsMap !== 'undefined' && yearlyCorrectionsMap) ? yearlyCorrectionsMap.get(matchKey) : null;
@@ -30020,8 +29993,14 @@ function closeEmployeeModal() {
                                             headerFilter: "input", 
                                             formatter: function(cell) {
                                                 const val = cell.getValue();
-                                                if (val === 'ปกติ' || val === 'ทำงานครึ่งวันเช้า' || val === 'ทำงานครึ่งวันบ่าย') {
+                                                if (val === 'ปกติ') {
                                                     return `<span class="bg-emerald-100 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full text-[10px]">${val}</span>`;
+                                                }
+                                                if (val === 'ทำงานครึ่งวันเช้า' || val === 'ทำงานครึ่งวันบ่าย') {
+                                                    return `<span class="bg-cyan-100 text-cyan-700 border border-cyan-200 px-2 py-0.5 rounded-full text-[10px] font-semibold">${val}</span>`;
+                                                }
+                                                if (val === 'สายครึ่งวัน') {
+                                                    return `<span class="bg-purple-100 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-full text-[10px] font-semibold">${val}</span>`;
                                                 }
                                                 if (val === 'ลืมลงชื่อเข้า') {
                                                     return `<span class="bg-rose-100 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-full text-[10px]">${val}</span>`;
@@ -31890,12 +31869,12 @@ ${slip.textSample}
 
                 // ─── กฎสถานะ (การนับวันทำงาน / ค่าข้าว / ยกเว้นนับสาย) — ตั้งค่าได้โดยไม่ต้องแก้โค้ด ───
                 const STATUS_RULE_CATEGORY_LABELS = {
-                    work: 'ทำงาน', late: 'สาย', late_half: 'สายครึ่งวัน', absent: 'ขาดงาน',
-                    work_other: 'พิเศษ/อื่นๆ', work_incomplete: 'ลงเวลาไม่ครบ', off: 'วันหยุด'
+                    work: 'ทำงาน', half_day: 'ทำงานครึ่งวัน', late: 'สาย', late_half: 'สายครึ่งวัน', absent: 'ขาดงาน',
+                    work_other: 'พิเศษ/อื่นๆ', work_incomplete: 'ลงเวลาไม่ครบ', off: 'วันหยุด', off_paid: 'วันหยุดได้ค่าจ้าง'
                 };
-                const STATUS_RULE_ORDER = ['W', 'L', 'LH', 'A', 'MI', 'MO', 'B+', 'H+', 'S+', 'SM+', 'A½', 'P½', 'พร', 'พร½', 'คส', 'ย', 'นข'];
+                const STATUS_RULE_ORDER = ['W', 'W½', 'L', 'LH', 'A', 'MI', 'MO', 'B+', 'H+', 'S+', 'SM+', 'A½', 'P½', 'พร', 'พร½', 'คส', 'ย', 'นข'];
                 const STATUS_RULE_LABELS = {
-                    'W': 'ทำงานปกติ', 'L': 'มาสาย', 'LH': 'สายครึ่งวัน', 'A': 'ขาดงาน',
+                    'W': 'ทำงานปกติ', 'W½': 'ทำงานครึ่งวัน', 'L': 'มาสาย', 'LH': 'สายครึ่งวัน', 'A': 'ขาดงาน',
                     'MI': 'ลืมลงเวลาเข้า', 'MO': 'ลืมลงเวลาออก', 'B+': 'ลากิจ(+)', 'H+': 'ลาพักร้อน(+)',
                     'S+': 'ลาป่วย(+)', 'SM+': 'ลาป่วย+ใบรับรอง', 'A½': 'ลาครึ่งเช้า', 'P½': 'ลาครึ่งบ่าย',
                     'พร': 'เพิ่มแรง', 'พร½': 'เพิ่มแรงครึ่ง', 'คส': 'สวัสดิการ',
@@ -34200,7 +34179,9 @@ ${slip.textSample}
         // ═══════════════════════════════════════════════════════════════════════
         const GLOBAL_STATUS = {
             'W':  { label: 'ทำงานปกติ', icon: 'fa-solid fa-circle-check', iconColor: 'text-green-500', bgColor: 'bg-green-100', textColor: 'text-green-850', border: 'border-green-300' },
+            'W½': { label: 'ทำงานครึ่งวัน', icon: 'fa-solid fa-circle-half-stroke', iconColor: 'text-cyan-600', bgColor: 'bg-cyan-100', textColor: 'text-cyan-800', border: 'border-cyan-300' },
             'L':  { label: 'มาสาย',     icon: 'fa-solid fa-clock',        iconColor: 'text-amber-500', bgColor: 'bg-amber-100', textColor: 'text-amber-850', border: 'border-amber-300' },
+            'LH': { label: 'สายครึ่งวัน', icon: 'fa-solid fa-business-time', iconColor: 'text-purple-500', bgColor: 'bg-purple-100', textColor: 'text-purple-800', border: 'border-purple-300' },
             'A':  { label: 'ขาดงาน',     icon: 'fa-solid fa-circle-xmark', iconColor: 'text-rose-500',   bgColor: 'bg-rose-100', textColor: 'text-rose-850', border: 'border-rose-300' },
             'B+': { label: 'ลากิจ (+)',   icon: 'fa-solid fa-clipboard-list', iconColor: 'text-purple-500', bgColor: 'bg-purple-100', textColor: 'text-purple-850', border: 'border-purple-300' },
             'H+': { label: 'ลาพักร้อน (+)',icon: 'fa-solid fa-umbrella-beach', iconColor: 'text-sky-500',   bgColor: 'bg-sky-100', textColor: 'text-sky-850', border: 'border-sky-300' },
@@ -34400,6 +34381,7 @@ ${slip.textSample}
         // ถ้ายังไม่มีการตั้งค่า จะใช้ค่าเริ่มต้นนี้ (จำลองพฤติกรรมเดิม + ครึ่งวัน = 0.5 ตามหลักจริง)
         const DEFAULT_STATUS_RULES = {
             'W':    { category: 'work',            workUnit: 1,   absentUnit: 0,   food: true,  exemptLate: false },
+            'W½':   { category: 'half_day',        workUnit: 0.5, absentUnit: 0,   food: true,  exemptLate: false },
             'L':    { category: 'late',            workUnit: 1,   absentUnit: 0,   food: true,  exemptLate: false },
             'LH':   { category: 'late_half',       workUnit: 0.5, absentUnit: 0,   food: true,  exemptLate: false },
             'A':    { category: 'absent',          workUnit: 0,   absentUnit: 1,   food: false, exemptLate: false },
@@ -34424,6 +34406,7 @@ ${slip.textSample}
             if (!status) return '';
             const s = status.toString().trim();
             if (['W', 'ปกติ', 'ทำงานปกติ', 'ทำงาน', '✓', '1', 'ปกติ (W)'].includes(s)) return 'W';
+            if (['W½', 'ทำงานครึ่งวัน', 'ทำงานครึ่งวันเช้า', 'ทำงานครึ่งวันบ่าย', 'ครึ่งวัน', 'ครึ่งวันเช้า', 'ครึ่งวันบ่าย'].includes(s)) return 'W½';
             if (['LH', 'สายครึ่งวัน', 'สาย (LH)'].includes(s)) return 'LH';
             if (['L', 'สาย', 'มาสาย', 'สาย (L)', '3'].includes(s)) return 'L';
             if (['A', 'ขาด', 'ขาดงาน', '0', 'ลาเกินสิทธิ์', 'ลาไม่รับค่าจ้าง'].includes(s)) return 'A';
@@ -34470,6 +34453,17 @@ ${slip.textSample}
             return getStatusRule(status).category;
         }
 
+        // 🔧 คำนวณตัวคูณค่าจ้างสำหรับสถานะทำงานครึ่งวัน (ใช้ halfDayWageRate จาก Settings เมื่อหมวดเป็น half_day / late_half และวันทำงาน = 0.5)
+        function _getStatusWageMultiplier(rule, usable) {
+            if (usable <= 0) return 0;
+            const cat = rule && rule.category;
+            if ((cat === 'half_day' || cat === 'late_half') && usable === 0.5) {
+                const halfRate = parseFloat(systemSettings && systemSettings.halfDayWageRate);
+                if (Number.isFinite(halfRate) && halfRate >= 0 && halfRate <= 1) return halfRate;
+            }
+            return usable;
+        }
+
         // 🔧 ผูกค่ากฎสถานะเริ่มต้นเข้ากับ systemSettings (สามารถถูกแทนด้วยค่าจาก System Settings ได้)
         if (!systemSettings.statusRules) systemSettings.statusRules = DEFAULT_STATUS_RULES;
 
@@ -34511,15 +34505,21 @@ ${slip.textSample}
                 ? parsedRawOt
                 : (parsedRawOt > 0 ? parsedRawOt : (_calcOtFromTimeOut(row['เวลาออก'] || row.timeOut || row.time_out || '') || 0));
 
+            const timeInVal = (row['เวลาเข้า'] || row.timeIn || row.time_in || '').toString().trim();
+            const timeOutVal = (row['เวลาออก'] || row.timeOut || row.time_out || '').toString().trim();
+            const lateVal = _calcLateFromTimeIn(timeInVal) || parseFloatOrZero(row['นาทีสาย'] || row['สาย(น.)'] || row.late_minutes || row.lateMinutes || row.late) || 0;
+            const storedSt = (row['สถานะสรุป'] || row['สถานะ'] || row.status || row.status_key || row['StatusKey'] || '').toString().trim();
+            const effectiveStatus = _resolveEffectiveAttendanceStatus(storedSt, timeInVal, timeOutVal, lateVal) || 'W';
+
             return {
                 empId,
                 date,
-                status: (row['สถานะสรุป'] || row['สถานะ'] || row.status || row.status_key || row['StatusKey'] || '').toString().trim() || 'W',
-                timeIn: (row['เวลาเข้า'] || row.timeIn || row.time_in || '').toString().trim(),
-                timeOut: (row['เวลาออก'] || row.timeOut || row.time_out || '').toString().trim(),
+                status: effectiveStatus,
+                timeIn: timeInVal,
+                timeOut: timeOutVal,
                 ot: resolvedOt,
                 // ⚡ คำนวณ late จากเวลาเข้าจริง + settings เสมอ (ไม่เชื่อ DB value)
-                penalty: _calcLateFromTimeIn(row['เวลาเข้า'] || row.timeIn || row.time_in || '') || parseFloatOrZero(row['นาทีสาย'] || row['สาย(น.)'] || row.late_minutes || row.lateMinutes || row.late) || 0,
+                penalty: lateVal,
                 project,
                 food: parseFloatOrZero(row['ค่าข้าว'] || row['เบี้ยเลี้ยงอาหาร'] || row.food || row.meal || 0),
                 trip: parseFloatOrZero(row['ค่าเที่ยว'] || row['ค่ากะ'] || row.trip || row.transport || 0),
@@ -34855,10 +34855,8 @@ ${slip.textSample}
                             sbAtt.data.forEach(raw => {
                                 const lateMins = _calcLateFromTimeIn(raw.time_in || '') || (parseInt(raw.late_minutes) || 0);
                                 const storedStatus = (raw.status || '').toString().trim();
-                                // 🔧 แสดงสถานะตามจริงจากเวลา: ถ้า DB เก็บ 'ปกติ'/ว่างไว้ แต่เวลาจริงมาสาย → แสดง 'สาย' ทันที
-                                const status = (!storedStatus || storedStatus === 'ปกติ' || storedStatus === 'W' || storedStatus === 'ทำงานปกติ' || storedStatus === 'ปกติ (W)') && lateMins > 0
-                                    ? 'สาย'
-                                    : (storedStatus || _calcStatusFromTimes(raw.time_in || '', raw.time_out || ''));
+                                // 🔧 ประเมินสถานะตามจริงจากเวลา + System Settings (รองรับสาย / สายครึ่งวัน / ทำงานครึ่งวันเช้า-บ่าย)
+                                const status = _resolveEffectiveAttendanceStatus(storedStatus, raw.time_in || '', raw.time_out || '', lateMins);
                                 const rawProj = (raw.project_in || raw.project_out || raw.project || '').toString().trim();
                                 const record = {
                                     empId: (raw.emp_id || '').toString().trim(),
@@ -35412,7 +35410,7 @@ ${slip.textSample}
                 while (true) {
                     const { data, error } = await supabaseClient
                         .from('leave_requests')
-                        .select('emp_id,leave_type,start_date,end_date,status')
+                        .select('emp_id,leave_type,duration,days_count,start_date,end_date,status')
                         .lte('start_date', cycleEnd)
                         .gte('end_date', cycleStart)
                         .order('start_date', { ascending: true })
@@ -35435,7 +35433,13 @@ ${slip.textSample}
                     const leaveEnd = String(row.end_date || row.start_date || '').slice(0, 10);
                     if (!empId || !leaveStart || !leaveEnd) return;
 
-                    const leaveCode = normalizeStatusCode(row.leave_type || 'ลา');
+                    const durText = String(row.duration || '').trim();
+                    let leaveCode = normalizeStatusCode(row.leave_type || 'ลา');
+                    if (durText.includes('ครึ่งวันเช้า') || durText.includes('ครึ่งเช้า')) {
+                        leaveCode = 'A½';
+                    } else if (durText.includes('ครึ่งวันบ่าย') || durText.includes('ครึ่งบ่าย')) {
+                        leaveCode = 'P½';
+                    }
                     const date = new Date(leaveStart + 'T12:00:00');
                     const endDate = new Date(leaveEnd + 'T12:00:00');
                     while (date <= endDate) {
@@ -35469,7 +35473,8 @@ ${slip.textSample}
         function getMatrixLogForDate(empId, date, employee) {
             const attendanceLog = attendanceData[date]?.[empId] || null;
             const leaveLog = getMatrixLeaveLog(empId, date);
-            if (leaveLog && (!attendanceLog || attendanceLog._isAbsent || normalizeStatusCode(attendanceLog.status) === 'A')) {
+            const isHalfDayLeave = leaveLog && (leaveLog.status === 'A½' || leaveLog.status === 'P½');
+            if (leaveLog && (!attendanceLog || attendanceLog._isAbsent || normalizeStatusCode(attendanceLog.status) === 'A' || isHalfDayLeave)) {
                 return Object.assign({}, attendanceLog || {}, leaveLog, {
                     project: (attendanceLog && attendanceLog.project) || (employee && employee.project) || ''
                 });
@@ -36380,7 +36385,7 @@ ${slip.textSample}
             Object.keys(GLOBAL_STATUS).forEach(key => {
                 const s = GLOBAL_STATUS[key];
                 const normLogStatus = (log.status || '').toString().trim();
-                const isActive = (normLogStatus === key || (key === 'W' && normLogStatus === 'ปกติ') || (key === 'L' && normLogStatus === 'สาย') || (key === 'A' && normLogStatus === 'ขาด'));
+                const isActive = (normLogStatus === key || normalizeStatusCode(normLogStatus) === key);
                 const activeClasses = isActive ? 'ring-2 ring-brand-teal bg-brand-sky border-brand-teal font-bold' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100';
 
                 statusBox.innerHTML += `
@@ -36433,6 +36438,12 @@ ${slip.textSample}
                 _elHide('modalLateInputGroup');
                 if (['W', 'B+', 'H+', 'S+', 'นข'].includes(status)) {
                     _elValue('modalTimeIn', _modalWorkStart);
+                    _elValue('modalTimeOut', _modalWorkEnd);
+                } else if (status === 'W½') {
+                    _elValue('modalTimeIn', _modalWorkStart);
+                    _elValue('modalTimeOut', systemSettings.lunchStartTimeStr || '12:00');
+                } else if (status === 'LH') {
+                    _elValue('modalTimeIn', systemSettings.lunchEndTimeStr || '13:00');
                     _elValue('modalTimeOut', _modalWorkEnd);
                 } else {
                     _elValue('modalTimeIn', '');
@@ -36828,7 +36839,9 @@ ${slip.textSample}
                     ${monthBadgesHtml}
                     <span class="text-slate-300">|</span>
                     <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-green-50 text-green-700 border border-green-200 font-bold"><i class="fa-solid fa-check text-[10px]"></i> W ทำงาน</span>
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-50 text-cyan-700 border border-cyan-200 font-bold">W½ ครึ่งวัน</span>
                     <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">L สาย</span>
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 font-bold">L½ สายครึ่งวัน</span>
                     <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 font-bold">A ขาด</span>
                     <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 font-bold">ย หยุดประจำสัปดาห์</span>
                     <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-yellow-50 text-yellow-700 border border-yellow-200 font-bold"><i class="fa-solid fa-calendar-day text-[10px]"></i> นข วันหยุดนักขัตฤกษ์</span>
@@ -37070,7 +37083,7 @@ ${slip.textSample}
 
                         if (usable > 0) {
                             const logOtHours = parseFloat(log.ot || 0);
-                            const baseWageForDay = costParams.baseDailyWage * usable;
+                            const baseWageForDay = costParams.baseDailyWage * _getStatusWageMultiplier(rule, usable);
                             const otWageForDay = logOtHours * costParams.baseHourlyWage * costParams.otRate;
                             totalWagesCost += baseWageForDay + otWageForDay;
                             totalBaseWagesCost += baseWageForDay;
@@ -37145,6 +37158,9 @@ ${slip.textSample}
                                 statusClass = "bg-sky-50 text-sky-600 border-sky-200 font-extrabold shadow-sm";
                             } else if (cat === 'work' || cat === 'work_other') {
                                 statusClass = "bg-green-100 text-green-800 border-green-200 font-extrabold shadow-sm";
+                            } else if (cat === 'half_day') {
+                                statusClass = "bg-cyan-100 text-cyan-800 border-cyan-200 font-extrabold shadow-sm";
+                                statusSymbol = 'W½';
                             } else if (cat === 'late_half') {
                                 statusClass = "bg-purple-100 text-purple-700 border-purple-200 font-extrabold shadow-sm";
                                 statusSymbol = 'L½';
@@ -37328,12 +37344,13 @@ ${slip.textSample}
                 
                 // ⚡ เฉพาะ 'พร' / 'เพิ่มแรง' (คส = คืนวันทำงาน ไม่ใช่เพิ่มแรง)
                 const isSpecialDay = ['พร', 'เพิ่มแรง', 'พร½'].includes(String(log.status || '').trim());
-                const specialBonus = isSpecialDay ? applyRounding(baseDailyWage * usable, systemSettings.roundSalary) : 0;
+                const wageMult = _getStatusWageMultiplier(rule, usable);
+                const specialBonus = isSpecialDay ? applyRounding(baseDailyWage * wageMult, systemSettings.roundSalary) : 0;
 
                 const logOtHours = parseFloat(log.ot || 0);
                 const logOtPay = applyRounding(logOtHours * baseHourlyWage * otRate, systemSettings.roundSalary);
                 // 💰 ค่าจ้าง = นับวันทำงาน × ค่าจ้างต่อวัน + ค่า OT + เงินเพิ่มแรงพิเศษ (ถ้ามี)
-                const logWages = applyRounding(baseDailyWage * usable, systemSettings.roundSalary) + logOtPay + specialBonus; 
+                const logWages = applyRounding(baseDailyWage * wageMult, systemSettings.roundSalary) + logOtPay + specialBonus; 
 
                 if (!costingDatabase[projName]) {
                     costingDatabase[projName] = {};
@@ -37624,10 +37641,10 @@ ${slip.textSample}
                         const workU = (+rule.workUnit) || 0;
                         const cat = rule.category;
                         if (workU > 0) {
-                            // 🎛️ วันทำงาน/ครึ่งวัน + ค่าจ้างตามสถานะ มาจาก System Settings (statusRules)
+                            // 🎛️ วันทำงาน/ครึ่งวัน + ค่าจ้างตามสถานะ มาจาก System Settings (statusRules + halfDayWageRate)
                             actualWorkedManDays += workU;
                             stat.workedDays += workU;
-                            const dayWage = baseDailyWage * workU;
+                            const dayWage = baseDailyWage * _getStatusWageMultiplier(rule, workU);
                             stat.wagesPaid += dayWage;
                             totalBaseSalaryPay += dayWage;
 
@@ -37667,7 +37684,7 @@ ${slip.textSample}
                             const workU = (+rule.workUnit) || 0;
                             let wageCost = 0;
                             if (workU > 0) {
-                                wageCost = (baseDailyWage * workU) + (logOtHours * baseHourlyWage * otRate);
+                                wageCost = (baseDailyWage * _getStatusWageMultiplier(rule, workU)) + (logOtHours * baseHourlyWage * otRate);
                             }
                             const dayCost = wageCost + dailyWelfareSum;
                             if (dayCost > 0) {
@@ -37990,8 +38007,9 @@ ${slip.textSample}
 
                     // ⚡ เฉพาะ 'พร' / 'เพิ่มแรง' (คส = คืนวันทำงาน ไม่ใช่เพิ่มแรง)
                     const isSpecialDay = ['พร', 'เพิ่มแรง', 'พร½'].includes(String(log.status || '').trim());
-                    const specialBonus = isSpecialDay ? applyRounding(baseDailyWage * usable, systemSettings.roundSalary) : 0;
-                    const baseWage = applyRounding(baseDailyWage * usable, systemSettings.roundSalary);
+                    const wageMultInv = _getStatusWageMultiplier(rule, usable);
+                    const specialBonus = isSpecialDay ? applyRounding(baseDailyWage * wageMultInv, systemSettings.roundSalary) : 0;
+                    const baseWage = applyRounding(baseDailyWage * wageMultInv, systemSettings.roundSalary);
                     const otPay = applyRounding(logOtHours * hourlyWage * otRate, systemSettings.roundSalary);
 
                     const effectiveProjKey = targetProjName ? targetProjName : rowProj;
@@ -38146,9 +38164,11 @@ ${slip.textSample}
                 const cat = getStatusCategory(log.status);
                 const scMap = {
                     work:            { bg: 'bg-green-50',  text: 'text-green-700',  icon: 'fa-circle-check',       ic: 'text-green-400' },
+                    half_day:        { bg: 'bg-cyan-50',   text: 'text-cyan-700',   icon: 'fa-circle-half-stroke', ic: 'text-cyan-500' },
                     work_other:      { bg: 'bg-teal-50',   text: 'text-teal-700',   icon: 'fa-circle-check',       ic: 'text-teal-400' },
                     work_incomplete: { bg: 'bg-amber-50',  text: 'text-amber-700',  icon: 'fa-circle-half-stroke', ic: 'text-amber-400' },
                     late:            { bg: 'bg-amber-50',  text: 'text-amber-700',  icon: 'fa-clock-rotate-left',  ic: 'text-amber-400' },
+                    late_half:       { bg: 'bg-purple-50', text: 'text-purple-700', icon: 'fa-clock-rotate-left',  ic: 'text-purple-500' },
                     absent:          { bg: 'bg-rose-50',   text: 'text-rose-700',   icon: 'fa-circle-xmark',       ic: 'text-rose-400' },
                     off:             { bg: 'bg-slate-50',  text: 'text-slate-500',  icon: 'fa-moon',               ic: 'text-slate-300' },
                 };
@@ -38412,7 +38432,7 @@ ${slip.textSample}
                                 const usableForEstimate = Math.max(0, Math.min(workU, estimatedWageDivisor - estimatedCappedDays));
                                 if (usableForEstimate > 0) {
                                     estimatedCappedDays += usableForEstimate;
-                                    totalBaseWagesCost += estimatedDailyWage * usableForEstimate;
+                                    totalBaseWagesCost += estimatedDailyWage * _getStatusWageMultiplier(rule, usableForEstimate);
                                     totalOtWagesCost += (parseFloat(log.ot || 0) * estimatedHourlyWage * estimatedOtRate);
                                 }
                                 if (cat === 'late' || cat === 'late_half') lateDaysCount++;
@@ -38449,6 +38469,8 @@ ${slip.textSample}
                                 cellContent = `<span style="color:#854d0e;font-weight:700;font-size:8px;">นข</span>`;
                             } else if (cat === 'work' || cat === 'work_other' || cat === 'work_incomplete') {
                                 cellContent = `<span style="color:#15803d;font-weight:700;">W</span>${otBadge}`;
+                            } else if (cat === 'half_day') {
+                                cellContent = `<span style="color:#0e7490;font-weight:700;">W½</span>${otBadge}`;
                             } else if (cat === 'late_half') {
                                 const penalty = log.penalty || log.late || 0;
                                 cellContent = `<span style="color:#9333ea;font-weight:700;">L½</span><div style="font-size:6.5px;color:#9333ea;line-height:1;">${penalty}m</div>${otBadge}`;
@@ -38928,7 +38950,7 @@ ${slip.textSample}
                             const usableForEstimate = Math.max(0, Math.min(workU, estimatedWageDivisor - estimatedCappedDays));
                             if (usableForEstimate > 0) {
                                 estimatedCappedDays += usableForEstimate;
-                                totalBaseWagesCost += estimatedDailyWage * usableForEstimate;
+                                totalBaseWagesCost += estimatedDailyWage * _getStatusWageMultiplier(rule, usableForEstimate);
                                 totalOtWagesCost += (otHours * estimatedHourlyWage * estimatedOtRate);
                             }
                             if (cat === 'late' || cat === 'late_half') lateDaysCount++;
@@ -38988,6 +39010,8 @@ ${slip.textSample}
                                 statusItems.push(`<span class="st-late">${cat === 'late_half' ? 'L½' : 'L'}:${lateMins}น.</span>`);
                             } else if (cat === 'late' || cat === 'late_half') {
                                 statusItems.push(`<span class="st-late">${cat === 'late_half' ? 'L½' : 'L'}</span>`);
+                            } else if (cat === 'half_day') {
+                                statusItems.push(`<span class="st-other">W½</span>`);
                             }
                             if (otHours > 0) {
                                 statusItems.push(`<span class="st-ot">OT:${otHours}ชม.</span>`);
