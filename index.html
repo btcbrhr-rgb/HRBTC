@@ -34387,7 +34387,7 @@ ${slip.textSample}
                         const [sbEmp, sbAtt, sbProj] = await Promise.all([
                             // 🔧 โหลดเฉพาะเมื่อยังไม่มีในหน่วยความจำ (ลด Egress และประหยัดเวลา)
                             needEmp ? supabaseClient.from('employees').select('emp_id,name,position,status,day_off,company,start_date,phone,base_salary,wage_divisor,work_hours_per_day,ot_rate,role,avatar_url,line_user_id') : Promise.resolve({ data: null }),
-                            supabaseClient.from('time_records').select('emp_id,date,time_in,time_out,status_key,status,late_minutes,ot_hours,food_allowance,shift_allowance,other_allowance,project_in,project_out,source,recorded_at').gte('date', cycleStart).lte('date', cycleEnd).limit(10000),
+                            supabaseClient.from('time_records').select('emp_id,date,time_in,time_out,status_key,status,late_minutes,ot_hours,food_allowance,shift_allowance,other_allowance,notes,project_in,project_out,source,recorded_at').gte('date', cycleStart).lte('date', cycleEnd).limit(10000),
                             needProj ? supabaseClient.from('projects').select('name').neq('status', 'ระงับ') : Promise.resolve({ data: null })
                         ]);
                         if (!sbAtt.error && Array.isArray(sbAtt.data) && sbAtt.data.length >= 0) {
@@ -35531,6 +35531,13 @@ ${slip.textSample}
         function getMatrixInlineEditability(emp, date, log) {
             const rawRecord = attendanceData[date]?.[emp.id] || null;
             if (!rawRecord) {
+                if (log && log._isLeave) {
+                    return {
+                        editable: false,
+                        lockType: 'off',
+                        reason: `วันดังกล่าวเป็นวันลา (${log._leaveType || log.status || 'ลา'}) ที่ไม่มีการลงเวลาทำงาน กรุณาเปิดแก้สถานะในแท็บ "วันทำงาน (ภาพรวม)" ก่อน`
+                    };
+                }
                 return {
                     editable: false,
                     lockType: log && log._isAbsent ? 'absent' : 'empty',
@@ -35632,7 +35639,7 @@ ${slip.textSample}
                     max="${cfg.max}"
                     value="${oldVal}"
                     aria-label="กรอก ${escapeHtml(cfg.label)} วันที่ ${date}"
-                    class="w-11 h-6 px-1 text-center text-[10px] font-bold text-slate-800 bg-white border-2 border-brand-teal rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-teal/25 tabular-nums">
+                    class="w-10 h-6 px-0.5 text-center text-[10px] font-bold text-slate-800 bg-white border-2 border-brand-teal rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-teal/25 tabular-nums">
             `;
 
             const inputEl = td.querySelector('input[data-matrix-inline-input]');
@@ -35948,7 +35955,7 @@ ${slip.textSample}
             // ⚡ ใช้ค่า OT ที่ Admin เคยแก้ไว้ก่อน ถ้าไม่มีจึงคำนวณจากเวลาออกจริง
             const _modalLate = log.timeIn ? _calcLateFromTimeIn(log.timeIn) : 0;
             const _modalOt = log.timeOut ? _calcOtFromTimeOut(log.timeOut) : 0;
-            const _hasManualOt = !!(log._otManuallySet || String(log.source || '').includes('Admin'));
+            const _hasManualOt = !!(log._otManuallySet || String(log.source || '').trim() === 'Admin Manual Edit');
             const _storedOt = (log.ot !== undefined && log.ot !== null && log.ot !== '') ? parseFloat(log.ot) : NaN;
             const _displayOt = _hasManualOt && !isNaN(_storedOt)
                 ? _storedOt
@@ -36312,7 +36319,7 @@ ${slip.textSample}
 
             const modeCfg = MATRIX_VIEW_CONFIG[matrixViewMode] || MATRIX_VIEW_CONFIG.work;
             const isMetricMode = !!modeCfg.field;
-            const dateColWidthStyle = isMetricMode ? 'min-width:34px;max-width:44px;' : 'min-width:22px;max-width:24px;';
+            const dateColWidthStyle = isMetricMode ? 'min-width:42px;max-width:48px;' : 'min-width:22px;max-width:24px;';
             const matrixWrapEl = document.getElementById('matrix-table-wrap');
             const prevScrollLeft = matrixWrapEl ? matrixWrapEl.scrollLeft : 0;
             const prevScrollTop = matrixWrapEl ? matrixWrapEl.scrollTop : 0;
