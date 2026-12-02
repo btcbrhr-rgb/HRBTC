@@ -33264,10 +33264,14 @@ ${slip.textSample}
                                         return;
                                     }
 
-                                    const statusById = new Map(latest.data.map(row => [String(row.id), String(row.status || 'queued')]));
+                                    const statusById = new Map(latest.data.map(row => [String(row.id), {
+                                        status: String(row.status || 'queued'),
+                                        errorCode: String(row.error_code || '')
+                                    }]));
                                     const finalQueueRows = queueIds.map(id => ({
                                         id: id,
-                                        status: statusById.get(String(id)) || 'queued'
+                                        status: (statusById.get(String(id)) || {}).status || 'queued',
+                                        errorCode: (statusById.get(String(id)) || {}).errorCode || ''
                                     }));
                                     lastQueueRows = finalQueueRows;
                                     const allProcessed = finalQueueRows.every(row =>
@@ -33277,11 +33281,32 @@ ${slip.textSample}
                                         const sentCount = finalQueueRows.filter(row => row.status === 'sent').length;
                                         const partialCount = finalQueueRows.filter(row => row.status === 'partial').length;
                                         const failedCount = finalQueueRows.filter(row => row.status === 'failed').length;
+                                        const errorLabels = {
+                                            VAPID_PRIVATE_KEY_MISSING: 'ยังไม่ได้ตั้งค่า VAPID_PRIVATE_KEY ฝั่งระบบส่ง',
+                                            VAPID_PUBLIC_KEY_LOOKUP_FAILED: 'อ่าน VAPID Public Key จากฐานข้อมูลไม่ได้',
+                                            VAPID_PUBLIC_KEY_MISSING: 'ยังไม่ได้บันทึก VAPID Public Key',
+                                            VAPID_CONFIGURATION_INVALID: 'VAPID Public/Private Key ไม่ถูกต้องหรือไม่ตรงกัน',
+                                            SUBSCRIPTION_LOOKUP_FAILED: 'อ่านข้อมูลอุปกรณ์รับแจ้งเตือนไม่สำเร็จ',
+                                            NO_ACTIVE_SUBSCRIPTIONS: 'ไม่พบอุปกรณ์มือถือที่เปิดรับแจ้งเตือน',
+                                            WEB_PUSH_HTTP_401: 'Push service ปฏิเสธ VAPID key (HTTP 401)',
+                                            WEB_PUSH_HTTP_403: 'Push service ปฏิเสธ VAPID key (HTTP 403)',
+                                            WEB_PUSH_HTTP_404: 'อุปกรณ์ปลายทางไม่พบหรือ subscription หมดอายุ (HTTP 404)',
+                                            WEB_PUSH_HTTP_410: 'subscription ของอุปกรณ์หมดอายุ (HTTP 410)',
+                                            WEB_PUSH_DELIVERY_FAILED: 'Push service ปฏิเสธการส่ง'
+                                        };
+                                        const failureReasons = Array.from(new Set(
+                                            finalQueueRows
+                                                .filter(row => row.status === 'failed' || row.status === 'partial')
+                                                .map(row => errorLabels[row.errorCode] || row.errorCode)
+                                                .filter(Boolean)
+                                        ));
+                                        const reasonText = failureReasons.length ? ' สาเหตุ: ' + failureReasons.join('; ') : '';
                                         const message = sentCount === queueIds.length
                                             ? 'ส่งคำขอแจ้งเตือนไปยังอุปกรณ์ครบ ' + sentCount + ' คนแล้ว — โปรดตรวจมือถือผู้รับ'
                                             : 'ผลทดสอบ: ส่งคำขอแจ้งเตือนได้ ' + (sentCount + partialCount) +
                                                 ' คน, ไม่สำเร็จทุกอุปกรณ์ ' + failedCount + ' คน' +
-                                                (partialCount ? ', บางเครื่องของ ' + partialCount + ' คนยังส่งไม่สำเร็จ' : '');
+                                                (partialCount ? ', บางเครื่องของ ' + partialCount + ' คนยังส่งไม่สำเร็จ' : '') +
+                                                reasonText;
                                         if (status) status.textContent = message;
                                         return;
                                     }
