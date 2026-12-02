@@ -33232,45 +33232,62 @@ ${slip.textSample}
                             throw new Error('จำนวนรายการในคิว Push ไม่ตรงกับจำนวนพนักงานที่สมัครรับแจ้งเตือน');
                         }
 
-                        let finalQueueRows = queueIds.map(id => ({ id: id, status: 'queued' }));
-                        for (let poll = 0; poll < 8; poll++) {
-                            await new Promise(resolve => setTimeout(resolve, 750));
-                            const latest = await postAction('adminPushDispatch', {
-                                ...auth,
-                                operation: 'status',
-                                queueIds: queueIds
-                            }, { skipPerf: true });
-                            if (!latest || latest.status !== 'success') {
-                                console.error('[PWA Push] Could not verify delivery status:', latest);
-                                break;
-                            }
-                            if (Array.isArray(latest.data)) finalQueueRows = latest.data;
-                            const allProcessed = finalQueueRows.length === queueIds.length &&
-                                finalQueueRows.every(row => ['sent', 'partial', 'failed'].includes(row.status));
-                            if (allProcessed) break;
-                        }
+                        const queuedMessage = 'เพิ่มคิวทดสอบแล้ว ระบบกำลังส่งเบื้องหลังไปยัง ' + queueIds.length + ' คน';
+                        if (status) status.textContent = queuedMessage;
+                        showToast(queuedMessage, 'info');
 
-                        const sentCount = finalQueueRows.filter(row => row.status === 'sent').length;
-                        const partialCount = finalQueueRows.filter(row => row.status === 'partial').length;
-                        const failedCount = finalQueueRows.filter(row => row.status === 'failed').length;
-                        const pendingCount = Math.max(0, queueIds.length - sentCount - partialCount - failedCount);
-                        let message;
-                        let toastType;
-                        if (sentCount === queueIds.length) {
-                            message = 'ระบบส่งคำขอ Push ผ่านบริการแจ้งเตือนแล้ว ' + sentCount + ' คน — โปรดตรวจสอบอุปกรณ์ปลายทาง';
-                            toastType = 'success';
-                        } else if (failedCount > 0 || partialCount > 0) {
-                            message = 'ผลทดสอบ Push: ส่งผ่านบริการได้ ' + (sentCount + partialCount) +
-                                ' คน, ล้มเหลวทุกอุปกรณ์ ' + failedCount + ' คน' +
-                                (partialCount ? ', มีอุปกรณ์บางเครื่องของ ' + partialCount + ' คนส่งไม่สำเร็จ' : '') +
-                                (pendingCount ? ', ยังรอผล ' + pendingCount + ' คน' : '');
-                            toastType = 'warning';
-                        } else {
-                            message = 'เพิ่มคิวทดสอบแล้ว แต่ยังไม่ได้รับผลยืนยันจาก Edge Function (' + pendingCount + ' คน)';
-                            toastType = 'info';
-                        }
-                        if (status) status.textContent = message;
-                        showToast(message, toastType);
+                        const monitorQueue = async () => {
+                            const pollDelays = [1000, 2000, 4000, 8000, 15000];
+                            for (const delay of pollDelays) {
+                                await new Promise(resolve => setTimeout(resolve, delay));
+                                const latest = await postAction('adminPushDispatch', {
+                                    ...auth,
+                                    operation: 'status',
+                                    queueIds: queueIds
+                                }, { skipPerf: true });
+                                if (!latest || latest.status !== 'success' || !Array.isArray(latest.data)) {
+                                    console.error('[PWA Push] Could not verify delivery status:', latest);
+                                    if (status) status.textContent = 'เพิ่มคิวแล้ว แต่ตรวจสอบผลการส่งไม่ได้';
+                                    return;
+                                }
+
+                                const statusById = new Map(latest.data.map(row => [String(row.id), String(row.status || 'queued')]));
+                                const finalQueueRows = queueIds.map(id => ({
+                                    id: id,
+                                    status: statusById.get(String(id)) || 'queued'
+                                }));
+                                const allProcessed = finalQueueRows.every(row =>
+                                    ['sent', 'partial', 'failed'].includes(row.status)
+                                );
+                                if (allProcessed) {
+                                    const sentCount = finalQueueRows.filter(row => row.status === 'sent').length;
+                                    const partialCount = finalQueueRows.filter(row => row.status === 'partial').length;
+                                    const failedCount = finalQueueRows.filter(row => row.status === 'failed').length;
+                                    const message = sentCount === queueIds.length
+                                        ? 'ระบบส่งคำขอ Push ผ่านบริการแจ้งเตือนแล้ว ' + sentCount + ' คน — โปรดตรวจสอบอุปกรณ์ปลายทาง'
+                                        : 'ผลทดสอบ Push: ส่งผ่านบริการได้ ' + (sentCount + partialCount) +
+                                            ' คน, ล้มเหลวทุกอุปกรณ์ ' + failedCount + ' คน' +
+                                            (partialCount ? ', มีอุปกรณ์บางเครื่องของ ' + partialCount + ' คนส่งไม่สำเร็จ' : '');
+                                    if (status) status.textContent = message;
+                                    return;
+                                }
+
+                                const processingCount = finalQueueRows.filter(row => row.status === 'processing').length;
+                                const queuedCount = finalQueueRows.filter(row => row.status === 'queued').length;
+                                if (status) {
+                                    status.textContent = processingCount
+                                        ? 'Edge Function กำลังส่ง Push (' + processingCount + ' คน)' +
+                                            (queuedCount ? ', รอเริ่มส่งอีก ' + queuedCount + ' คน' : '')
+                                        : 'คิวถูกบันทึกแล้ว กำลังรอ Edge Function เริ่มส่ง (' + queuedCount + ' คน)';
+                                }
+                            }
+                            if (status) status.textContent = 'คิวถูกบันทึกแล้ว ระบบส่งต่อเบื้องหลัง แต่ยังรอผลยืนยันจาก Edge Function';
+                        };
+
+                        void monitorQueue().catch(error => {
+                            console.error('[PWA Push] Could not monitor delivery status:', error);
+                            if (status) status.textContent = 'เพิ่มคิวแล้ว แต่ตรวจสอบผลการส่งไม่ได้';
+                        });
                     } catch (error) {
                         console.error('[PWA Push] Test notification request failed:', error);
                         const message = String(error && error.message ? error.message : 'เชื่อมต่อระบบ Push ไม่สำเร็จ');
