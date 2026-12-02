@@ -98,6 +98,12 @@
                 return isStandaloneMode() && (isMobileDevice() || isAppleMobile());
             }
 
+            window.HRBTC_PWA = {
+                isStandaloneMode: isStandaloneMode,
+                isMobileDevice: isMobileDevice,
+                isMobilePwaApp: isMobilePwaApp
+            };
+
             function isInstallPromptDismissed() {
                 try {
                     var until = Number(localStorage.getItem(installDismissKey) || '0');
@@ -13557,6 +13563,11 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 const panel = document.getElementById('notification-panel');
                 if (!panel) return;
                 panel.classList.remove('hidden');
+                const pushSubscriptionSection = document.getElementById('push-subscription-section');
+                if (pushSubscriptionSection &&
+                    (window.HRBTC_PWA.isMobileDevice() || window.HRBTC_PWA.isStandaloneMode())) {
+                    pushSubscriptionSection.classList.remove('hidden');
+                }
                 // อัปเดตช่วงรอบบัญชี
                 const cycleEl = document.getElementById('notification-cycle-range');
                 if (cycleEl && typeof getCurrentCycleRange === 'function') {
@@ -13641,19 +13652,22 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
             async function refreshPushSubscriptionUI() {
                 const subscriptionSection = document.getElementById('push-subscription-section');
-                if (!isMobilePwaApp()) {
-                    if (subscriptionSection && (isMobileDevice() || isStandaloneMode())) {
+                if (!window.HRBTC_PWA.isMobilePwaApp()) {
+                    if (subscriptionSection &&
+                        (window.HRBTC_PWA.isMobileDevice() || window.HRBTC_PWA.isStandaloneMode())) {
                         subscriptionSection.classList.remove('hidden');
                         const button = document.getElementById('push-subscription-button');
                         const state = document.getElementById('push-subscription-state');
                         const help = document.getElementById('push-subscription-help');
                         if (button) button.classList.add('hidden');
                         if (state) {
-                            state.textContent = isStandaloneMode() ? 'ตรวจสอบโหมดแอปไม่ได้' : 'เปิดจากแอปที่ติดตั้ง';
+                            state.textContent = window.HRBTC_PWA.isStandaloneMode()
+                                ? 'ตรวจสอบโหมดแอปไม่ได้'
+                                : 'เปิดจากแอปที่ติดตั้ง';
                             state.className = 'rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800';
                         }
                         if (help) {
-                            help.textContent = isStandaloneMode()
+                            help.textContent = window.HRBTC_PWA.isStandaloneMode()
                                 ? 'ระบบยังยืนยันไม่ได้ว่าเป็นแอปมือถือที่ติดตั้งไว้ กรุณาเปิด HRBTC จากไอคอนแอปบนมือถือ'
                                 : 'Push สมัครได้จากแอป HRBTC ที่ติดตั้งบนมือถือเท่านั้น กรุณาเปิดจากไอคอนแอป';
                         }
@@ -13782,7 +13796,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
             }
 
             async function showPushOptInPromptAfterLogin(promptWhenNotSubscribed = true) {
-                if (!isMobilePwaApp() || !isLoggedIn || !getPushVapidPublicKey() ||
+                if (!window.HRBTC_PWA.isMobilePwaApp() || !isLoggedIn || !getPushVapidPublicKey() ||
                     !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
                     return;
                 }
@@ -13837,7 +13851,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
             }
 
             async function togglePushSubscription() {
-                if (!isMobilePwaApp()) {
+                if (!window.HRBTC_PWA.isMobilePwaApp()) {
                     showToast('สมัครรับ Push ได้จากแอป HRBTC ที่ติดตั้งบนมือถือเท่านั้น', 'warning');
                     return;
                 }
