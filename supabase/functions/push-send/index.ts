@@ -4,10 +4,10 @@ import webpush from 'npm:web-push@3.6.7';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-push-dispatch-secret',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
-function secretsMatch(expected: string, provided: string): boolean {
+function tokensMatch(expected: string, provided: string): boolean {
   if (!expected || expected.length !== provided.length) return false;
   let mismatch = 0;
   for (let i = 0; i < expected.length; i++) mismatch |= expected.charCodeAt(i) ^ provided.charCodeAt(i);
@@ -19,52 +19,16 @@ serve(async (req) => {
     return new Response('ok', { headers: corsHeaders });
   }
 
-  const dispatchSecret = Deno.env.get('PUSH_DISPATCH_SECRET') || '';
-  if (!dispatchSecret) {
-    return new Response(JSON.stringify({ error: 'Push dispatch authentication is not configured' }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
-  }
-  if (!secretsMatch(dispatchSecret, req.headers.get('x-push-dispatch-secret') || '')) {
-    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-      status: 401,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
-  }
-
-  const subject = Deno.env.get('VAPID_SUBJECT') || 'mailto:admin@hrbtc.local';
-  const privateKey = Deno.env.get('VAPID_PRIVATE_KEY') || '';
   const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-  if (!privateKey || !supabaseUrl || !serviceKey) {
-    return new Response(JSON.stringify({ error: 'Push secrets not configured' }), {
+  if (!supabaseUrl || !serviceKey) {
+    return new Response(JSON.stringify({ error: 'Supabase service configuration not configured' }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
 
   const supabase = createClient(supabaseUrl, serviceKey);
-  const { data: vapidSetting, error: vapidSettingError } = await supabase
-    .from('system_settings')
-    .select('default_value')
-    .eq('key_name', 'pushVapidPublicKey')
-    .maybeSingle();
-  if (vapidSettingError) {
-    return new Response(JSON.stringify({ error: 'Could not load VAPID Public Key from system settings' }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
-  }
-  const publicKey = String(vapidSetting?.default_value || '').trim();
-  if (!publicKey) {
-    return new Response(JSON.stringify({ error: 'VAPID Public Key not configured in system settings' }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
-  }
-
-  webpush.setVapidDetails(subject, publicKey, privateKey);
 
   let payload: Record<string, unknown>;
   try {
@@ -77,15 +41,22 @@ serve(async (req) => {
   }
 
   const queueId = Number(payload.queueId);
+  const dispatchToken = typeof payload.dispatchToken === 'string' ? payload.dispatchToken : '';
   if (!Number.isSafeInteger(queueId) || queueId < 1) {
     return new Response(JSON.stringify({ error: 'Invalid queue ID' }), {
       status: 400,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(dispatchToken)) {
+    return new Response(JSON.stringify({ error: 'Invalid dispatch token' }), {
+      status: 400,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
   const { data: queue, error: queueReadError } = await supabase
     .from('push_dispatch_queue')
-    .select('id, emp_id, title, body, url, tag')
+    .select('id, emp_id, title, body, url, tag, dispatch_token')
     .eq('id', queueId)
     .eq('status', 'queued')
     .maybeSingle();
@@ -96,18 +67,19 @@ serve(async (req) => {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
-  if (!queue) {
-    return new Response(JSON.stringify({ error: 'Notification is not queued or was already claimed' }), {
-      status: 409,
+  if (!queue || !tokensMatch(String(queue.dispatch_token || ''), dispatchToken)) {
+    return new Response(JSON.stringify({ error: 'Invalid or already used dispatch token' }), {
+      status: 401,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
 
   const { data: claimedRows, error: claimError } = await supabase
     .from('push_dispatch_queue')
-    .update({ status: 'processing' })
+    .update({ status: 'processing', dispatch_token: null })
     .eq('id', queueId)
     .eq('status', 'queued')
+    .eq('dispatch_token', dispatchToken)
     .select('id');
   if (claimError) {
     console.error('[push-send] Could not claim queued notification:', claimError);
@@ -123,6 +95,65 @@ serve(async (req) => {
     });
   }
 
+  const markQueueFailed = async (errorCode: string, reason: string, error?: unknown) => {
+    console.error('[push-send] ' + reason, error);
+    const { error: updateError } = await supabase
+      .from('push_dispatch_queue')
+      .update({ status: 'failed', attempts: 0, error_code: errorCode })
+      .eq('id', queueId)
+      .eq('status', 'processing');
+    if (updateError) {
+      console.error('[push-send] Could not mark queue as failed:', {
+        queueId,
+        error: updateError.message,
+      });
+    }
+  };
+
+  const privateKey = Deno.env.get('VAPID_PRIVATE_KEY') || '';
+  if (!privateKey) {
+    await markQueueFailed('VAPID_PRIVATE_KEY_MISSING', 'VAPID private key is not configured');
+    return new Response(JSON.stringify({ error: 'VAPID private key not configured' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+
+  const { data: vapidSetting, error: vapidSettingError } = await supabase
+    .from('system_settings')
+    .select('default_value')
+    .eq('key_name', 'pushVapidPublicKey')
+    .maybeSingle();
+  if (vapidSettingError) {
+    await markQueueFailed('VAPID_PUBLIC_KEY_LOOKUP_FAILED', 'Could not load VAPID Public Key from system settings:', vapidSettingError);
+    return new Response(JSON.stringify({ error: 'Could not load VAPID Public Key from system settings' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+  const publicKey = String(vapidSetting?.default_value || '').trim();
+  if (!publicKey) {
+    await markQueueFailed('VAPID_PUBLIC_KEY_MISSING', 'VAPID Public Key is not configured in system settings');
+    return new Response(JSON.stringify({ error: 'VAPID Public Key not configured in system settings' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+
+  try {
+    webpush.setVapidDetails(
+      Deno.env.get('VAPID_SUBJECT') || 'mailto:admin@hrbtc.local',
+      publicKey,
+      privateKey,
+    );
+  } catch (error) {
+    await markQueueFailed('VAPID_CONFIGURATION_INVALID', 'Invalid VAPID configuration:', error);
+    return new Response(JSON.stringify({ error: 'Invalid VAPID configuration' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+
   let query = supabase
     .from('push_subscriptions')
     .select('id,endpoint,p256dh,auth')
@@ -132,7 +163,7 @@ serve(async (req) => {
 
   const { data: subscriptions, error } = await query;
   if (error) {
-    console.error('[push-send] Could not load active subscriptions:', error);
+    await markQueueFailed('SUBSCRIPTION_LOOKUP_FAILED', 'Could not load active subscriptions:', error);
     return new Response(JSON.stringify({ error: error.message }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -151,6 +182,7 @@ serve(async (req) => {
   let sent = 0;
   let failed = 0;
   let attempted = 0;
+  let deliveryErrorCode = '';
   for (const subscription of subscriptions || []) {
     attempted++;
     try {
@@ -165,6 +197,9 @@ serve(async (req) => {
     } catch (sendError: any) {
       failed++;
       const statusCode = sendError?.statusCode;
+      deliveryErrorCode = Number.isInteger(statusCode)
+        ? 'WEB_PUSH_HTTP_' + statusCode
+        : 'WEB_PUSH_DELIVERY_FAILED';
       console.error('[push-send] Delivery failed:', {
         queueId,
         subscriptionId: subscription.id,
@@ -186,11 +221,15 @@ serve(async (req) => {
   }
 
   const queueStatus = sent === 0 ? 'failed' : failed > 0 ? 'partial' : 'sent';
+  const errorCode = sent === 0
+    ? attempted === 0 ? 'NO_ACTIVE_SUBSCRIPTIONS' : deliveryErrorCode || 'WEB_PUSH_DELIVERY_FAILED'
+    : failed > 0 ? 'PARTIAL_DELIVERY' : null;
   const { error: queueUpdateError } = await supabase
     .from('push_dispatch_queue')
     .update({
       status: queueStatus,
       attempts: attempted,
+      error_code: errorCode,
       sent_at: sent > 0 ? new Date().toISOString() : null,
     })
     .eq('id', queueId)
