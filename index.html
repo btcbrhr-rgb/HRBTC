@@ -8879,6 +8879,13 @@
                                 </div>
                                 <p id="push-vapid-key-error" role="alert" class="hidden text-[10px] font-semibold text-rose-600">รูปแบบคีย์ไม่ถูกต้อง กรุณาวาง VAPID Public Key แบบ Base64 URL-safe</p>
                                 <p class="text-[10px] leading-relaxed text-amber-700">Private Key จะแสดงชั่วคราวเพื่อคัดลอกไปตั้งใน Supabase Edge Function Secrets เท่านั้น ระบบ HR จะไม่บันทึก Private Key</p>
+                                <div class="mt-3 flex flex-col gap-2 border-t border-cyan-100 pt-3 sm:flex-row sm:items-center">
+                                    <button type="button" id="push-test-button" onclick="testPushNotificationToCurrentAccount()"
+                                        class="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2">
+                                        <i class="fa-solid fa-paper-plane" aria-hidden="true"></i> ทดสอบส่งแจ้งเตือน
+                                    </button>
+                                    <p id="push-test-status" role="status" aria-live="polite" class="text-[10px] leading-relaxed text-slate-500">ส่งเฉพาะอุปกรณ์ที่สมัคร Push ด้วยบัญชีที่ล็อกอินนี้ ไม่ส่งถึงพนักงานทั้งหมด</p>
+                                </div>
                             </div>
                         </div>
                         <div class="grid grid-cols-1 md:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] gap-4 items-start">
@@ -32329,6 +32336,74 @@ ${slip.textSample}
                     if (privateKeyInput) privateKeyInput.value = '';
                     if (modal) modal.classList.add('hidden');
                     document.getElementById('vapid-generate-button')?.focus();
+                }
+
+                async function testPushNotificationToCurrentAccount() {
+                    const button = document.getElementById('push-test-button');
+                    const status = document.getElementById('push-test-status');
+                    const publicKeyInput = document.getElementById('setting-pushVapidPublicKey');
+                    const publicKey = String(publicKeyInput?.value || '').trim();
+                    if (!currentEmployeeId) {
+                        showToast('กรุณาเข้าสู่ระบบก่อนทดสอบ Push', 'error');
+                        return;
+                    }
+                    if (!publicKey || publicKey !== getPushVapidPublicKey()) {
+                        showToast('กรุณาบันทึก VAPID Public Key ก่อนทดสอบ', 'warning');
+                        return;
+                    }
+                    if (typeof supabaseClient === 'undefined' || !supabaseClient || typeof supabaseClient.from !== 'function') {
+                        showToast('เชื่อมต่อ Supabase ไม่สำเร็จ กรุณาลองใหม่', 'error');
+                        return;
+                    }
+
+                    const originalButtonContent = button ? button.innerHTML : '';
+                    if (button) {
+                        button.disabled = true;
+                        button.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> กำลังส่งคำขอ…';
+                    }
+                    if (status) status.textContent = 'กำลังตรวจสอบการสมัคร Push ของบัญชีนี้…';
+                    try {
+                        const { count, error: subscriptionError } = await supabaseClient
+                            .from('push_subscriptions')
+                            .select('id', { count: 'exact', head: true })
+                            .eq('emp_id', String(currentEmployeeId))
+                            .eq('active', true);
+                        if (subscriptionError) throw subscriptionError;
+                        if (!count) {
+                            const message = 'บัญชีนี้ยังไม่มีอุปกรณ์สมัคร Push — เปิดแอปบนมือถือด้วยบัญชีเดียวกันแล้วสมัครก่อน';
+                            if (status) status.textContent = message;
+                            showToast(message, 'warning');
+                            return;
+                        }
+
+                        const { data: queuedPush, error: queueError } = await supabaseClient
+                            .from('push_dispatch_queue')
+                            .insert({
+                                emp_id: String(currentEmployeeId),
+                                title: 'ทดสอบการแจ้งเตือน HRBTC',
+                                body: 'หากเห็นข้อความนี้ แสดงว่าระบบ Push ส่งถึงอุปกรณ์ของบัญชีนี้แล้ว',
+                                url: '/employee.html',
+                                tag: 'hrbtc-push-test-' + Date.now()
+                            })
+                            .select('id')
+                            .single();
+                        if (queueError) throw queueError;
+                        if (!queuedPush || !queuedPush.id) throw new Error('ไม่พบรหัสรายการทดสอบในคิว Push');
+
+                        const message = 'เพิ่มคำขอทดสอบเข้าคิวแล้ว (Queue #' + queuedPush.id + ') ตรวจอุปกรณ์ที่สมัคร Push ของบัญชีนี้';
+                        if (status) status.textContent = message;
+                        showToast('ส่งคำขอทดสอบเข้าคิวแล้ว กรุณาตรวจมือถือ', 'success');
+                    } catch (error) {
+                        console.error('[PWA Push] Test notification request failed:', error);
+                        const message = String(error && error.message ? error.message : 'เชื่อมต่อระบบ Push ไม่สำเร็จ');
+                        if (status) status.textContent = 'ทดสอบไม่สำเร็จ: ' + message;
+                        showToast('ทดสอบ Push ไม่สำเร็จ: ' + message, 'error');
+                    } finally {
+                        if (button) {
+                            button.disabled = false;
+                            button.innerHTML = originalButtonContent;
+                        }
+                    }
                 }
 
                 async function saveAdminSettings() {
