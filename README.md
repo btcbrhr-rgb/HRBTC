@@ -7,7 +7,7 @@
 
 | ลำดับ | ไฟล์ | บทบาท | ถูก GAS fetch? |
 |---|---|---|---|
-| 1 | `index.html` | SPA หลัก (พนักงาน + Admin ~35K บรรทัด) | ✅ `main/index.html` |
+| 1 | `index.html` | SPA หลัก (พนักงาน + Admin ~38.7K บรรทัด) | ✅ `main/index.html` |
 | 2 | `config.js` | Config กลาง (GAS URL / Supabase / บริษัท) — ถูก `index.html` โหลดแบบ relative | ✅ (โหลดโดย index.html) |
 | 3 | `design-tokens.css` | Design Tokens ต้นฉบับ (ถูก inline ใน index.html แล้ว) | ❌ (source-only) |
 | 4 | `leave_template.html` | ใบคำขอลา (รับ `__LEAVE_DATA__` inject) | ✅ `main/leave_template.html` |
@@ -15,6 +15,18 @@
 | 6 | `Print_Invoice.html` | ใบตั้งเบิกค่าแรง | ❌ แบบ standalone |
 | 7 | `Print_LeaveCycle.html` | รายงานสรุปการลารอบบัญชี A4 | ❌ แบบ standalone |
 | 8 | `api/gas-proxy.ts` | Vercel serverless (เลี่ยง CORS — คั่นหน้า GAS) | — |
+| 9 | `manifest.webmanifest` | PWA manifest สำหรับชื่อ/ไอคอน/start URL/theme | ❌ |
+| 10 | `sw.js` | Service Worker cache app shell แบบ network-first | ❌ |
+| 11 | `icons/icon-192.png`, `icons/icon-512.png` | ไอคอนติดตั้ง PWA 192px และ 512px | ❌ |
+
+## PWA Mode และ Push Setup
+
+- `/employee.html` และ `/admin.html` เป็น entrypoint แยกโหมด; การยืนยันสิทธิ์ Admin ยังคงตรวจใน frontend และต้องคง backend authorization เป็นหลัก
+- รัน `supabase_rebuild_all.sql` เพื่อเพิ่มตาราง `push_subscriptions` และคิวส่ง Push
+- Deploy Supabase Edge Function ใน `supabase/functions/push-send`
+- ตั้งค่า Edge Function secrets: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `SUPABASE_SERVICE_ROLE_KEY`
+- ใส่ VAPID Public Key ที่ `window.HRBT_CONFIG.PUSH.vapidPublicKey` ใน `config.js`
+- Push ต้องทดสอบบน HTTPS เท่านั้น; iPhone/iPad ต้องติดตั้ง PWA ใน Standalone mode ก่อนสมัครรับ Notification
 
 ## หลักการ Deploy
 
@@ -27,6 +39,8 @@
 - ⚠️ ไฟล์ frontend ทั้งหมดอยู่**ในโฟลเดอร์นี้จริง** ไม่มีไฟล์ซ้ำที่ root
 - ไฟล์ที่ GAS fetch (index.html, leave_template.html, Print_QRCard.html, config.js) — path ที่อ้างใน `Code.gs` ต้องตรงกับที่ push ขึ้น GitHub
 - แก้ `design-tokens.css` → ต้อง sync inline copy ใน `index.html` `<style>` ด้วย (2 ที่)
+- **Matrix Timesheet (กฎหมายแรงงาน):** ระบบคำนวณค่าล่วงเวลาและค่าแรงตามประเภทการจ้างงาน โดยคำนวณฐานค่าจ้างรายชั่วโมงผ่านตัวหาร `wage_divisor` (30 สำหรับรายเดือน, 1 สำหรับรายวัน) พร้อมรองรับ `ot_rate` รายบุคคล (default 1.5 เท่า) และระบบป้องกัน Division-by-Zero
+- **การทดสอบความถูกต้อง:** ตรวจสอบความถูกต้องของ JavaScript ทุก Script Block ใน `index.html` (21 บล็อก) ด้วย `node tools/check_inline_scripts.js` ก่อน Deploy เสมอ
 
 ## ไฟล์ที่อยู่นอกโฟลเดอร์นี้ (ปลายทางอื่น)
 
