@@ -31,6 +31,9 @@
 - กด “สร้าง VAPID Key Pair” ในหน้านี้เพื่อสร้างคีย์โดยไม่ใช้ Terminal; คัดลอก Private Key ไปยัง Supabase Secret `VAPID_PRIVATE_KEY` ทันที
 - ใช้ Public Key และ `VAPID_PRIVATE_KEY` จาก key pair เดียวกัน
 - ใส่เฉพาะ Public Key ในหน้าเว็บ; เก็บ VAPID Private Key และ Service Role Key ใน Supabase Edge Function Secrets เท่านั้น
+- พนักงานสมัครรับ Push ได้จากแอป HRBTC ที่ติดตั้งบนมือถือเท่านั้น; หน้าเว็บบนคอมยังใช้ศูนย์แจ้งเตือนในระบบตามปกติ และไม่มีปุ่มสมัคร Push
+- Admin ใช้หน้าเว็บตั้งค่า VAPID และทดสอบส่งไปยังพนักงานที่เปิดรับ Push ในแอปมือถือ; ปุ่มทดสอบไม่สมัคร Push ให้ Admin และไม่ส่งกลับไปยังผู้กด
+- คิวทดสอบเลือกเฉพาะ subscription ที่ระบุ `client_type = mobile_pwa`; สำหรับฐานข้อมูลเดิม ให้รันเฉพาะ `ALTER TABLE public.push_subscriptions ADD COLUMN IF NOT EXISTS client_type TEXT;` ใน Supabase SQL Editor ไม่ต้องรัน `supabase_rebuild_all.sql` ซ้ำเพียงเพื่อเพิ่มคอลัมน์นี้ โดย subscription มือถือที่มีอยู่จะถูกระบุใหม่เมื่อเจ้าของเปิดแอปและล็อกอิน
 - ปุ่มทดสอบจะเพิ่มคิวเฉพาะพนักงานที่สมัครรับ Push แล้ว จากนั้นรอสถานะจาก Edge Function สูงสุด 6 วินาที; `sent` หมายถึง Push service รับคำขอแล้ว ไม่ได้รับประกันว่า OS จะแสดงป๊อปอัป ต้องตรวจอุปกรณ์ปลายทางด้วย
 - Push ต้องทดสอบบน HTTPS เท่านั้น; iPhone/iPad ต้องติดตั้ง PWA ใน Standalone mode ก่อนสมัครรับ Notification
 
