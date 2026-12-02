@@ -2290,34 +2290,21 @@
                             <p class="text-xs uppercase tracking-[0.2em] text-slate-400 font-semibold">ศูนย์ข่าวสาร</p>
                             <h3 class="text-base font-bold text-slate-900">การแจ้งเตือนและข่าวสารล่าสุด</h3>
                         </div>
-                        <button onclick="closeNotificationCenter()" class="text-slate-400 hover:text-slate-700 text-xl"
-                            title="ปิด" aria-label="ปิด"><i class="fa-solid fa-xmark"></i></button>
+                        <div class="flex shrink-0 items-center gap-1">
+                            <button type="button" id="push-subscription-button" onclick="togglePushSubscription()"
+                                class="hidden inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                                title="สถานะ Push: กำลังตรวจสอบ" aria-label="สถานะ Push: กำลังตรวจสอบ" aria-pressed="false">
+                                <i id="push-subscription-icon" class="fa-solid fa-bell" aria-hidden="true"></i>
+                            </button>
+                            <button onclick="closeNotificationCenter()" class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 text-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                                title="ปิด" aria-label="ปิด"><i class="fa-solid fa-xmark"></i></button>
+                        </div>
                     </div>
                     <div class="p-5 space-y-5">
                         <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200">
                             <p class="text-xs uppercase tracking-[0.2em] text-slate-400 font-semibold">รอบบัญชีที่แสดง
                             </p>
                             <p id="notification-cycle-range" class="mt-2 text-sm font-semibold text-slate-900">...</p>
-                        </div>
-                        <div id="push-subscription-section" class="hidden flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
-                            <div class="flex min-w-0 items-center gap-2">
-                                <i class="fa-solid fa-bell shrink-0 text-sm text-slate-500" aria-hidden="true"></i>
-                                <div class="min-w-0">
-                                    <div class="flex flex-wrap items-center gap-2">
-                                        <p class="text-xs font-semibold text-slate-800">การแจ้งเตือน</p>
-                                        <span id="push-subscription-state" role="status" aria-live="polite"
-                                            class="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">กำลังตรวจสอบ</span>
-                                    </div>
-                                    <p id="push-subscription-help" class="mt-0.5 text-[10px] leading-4 text-slate-500">
-                                        สถานะการรับ Push ของแอป HRBTC บนมือถือเครื่องนี้
-                                    </p>
-                                </div>
-                            </div>
-                            <button type="button" id="push-subscription-button" onclick="togglePushSubscription()"
-                                class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                                aria-label="เปิดหรือปิด Push ของแอปนี้บนมือถือ" aria-describedby="push-subscription-help" aria-pressed="false">
-                                <span id="push-subscription-label">เปิด</span>
-                            </button>
                         </div>
                         <div>
                             <div class="flex items-center justify-between gap-3 mb-3">
@@ -2783,9 +2770,10 @@
 
                 <div class="flex items-center gap-2">
                     <!-- ปุ่มแจ้งเตือน -->
-                    <button onclick="showNotificationCenter()" title="การแจ้งเตือน" aria-label="การแจ้งเตือน"
-                        class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-sm transition-all relative">
-                        <i class="fa-solid fa-bell"></i>
+                    <button type="button" id="notification-bell-button" onclick="showNotificationCenter()" title="การแจ้งเตือน"
+                        aria-label="การแจ้งเตือน" data-unread-count="0" data-push-state="unknown"
+                        class="min-h-11 min-w-11 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-sm transition-all relative focus:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                        <i id="notification-bell-icon" class="fa-solid fa-bell text-amber-300" aria-hidden="true"></i>
                         <span id="bell-badge" class="hidden absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center animate-pulse"></span>
                     </button>
 
@@ -13563,11 +13551,6 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 const panel = document.getElementById('notification-panel');
                 if (!panel) return;
                 panel.classList.remove('hidden');
-                const pushSubscriptionSection = document.getElementById('push-subscription-section');
-                if (pushSubscriptionSection &&
-                    (window.HRBTC_PWA.isMobileDevice() || window.HRBTC_PWA.isStandaloneMode())) {
-                    pushSubscriptionSection.classList.remove('hidden');
-                }
                 // อัปเดตช่วงรอบบัญชี
                 const cycleEl = document.getElementById('notification-cycle-range');
                 if (cycleEl && typeof getCurrentCycleRange === 'function') {
@@ -13580,13 +13563,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 if (typeof refreshPushSubscriptionUI === 'function') {
                     refreshPushSubscriptionUI().catch(error => {
                         console.error('[PWA Push] Subscription status refresh failed:', error);
-                        const state = document.getElementById('push-subscription-state');
-                        const help = document.getElementById('push-subscription-help');
-                        if (state) {
-                            state.textContent = 'ตรวจสอบไม่สำเร็จ';
-                            state.className = 'rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-800';
-                        }
-                        if (help) help.textContent = 'ตรวจสอบสถานะ Push ไม่สำเร็จ: ' + String(error && error.message || error);
+                        setPushSubscriptionIndicator('error');
                     });
                 }
             }
@@ -13633,83 +13610,99 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 return result.data;
             }
 
+            function updateNotificationBellAccessibility() {
+                const button = document.getElementById('notification-bell-button');
+                if (!button) return;
+                const unreadCount = Number(button.dataset.unreadCount) || 0;
+                const pushState = button.dataset.pushState || 'checking';
+                const pushLabels = {
+                    enabled: 'เปิด',
+                    disabled: 'ปิด',
+                    checking: 'กำลังตรวจสอบ',
+                    error: 'ตรวจสอบไม่ได้',
+                    unavailable: 'ใช้ไม่ได้ในโหมดนี้'
+                };
+                const unreadLabel = unreadCount
+                    ? 'ยังไม่เปิด ' + unreadCount + ' รายการ'
+                    : 'ไม่มีรายการที่ยังไม่เปิด';
+                button.setAttribute('aria-label', 'ศูนย์แจ้งเตือน; Push ' +
+                    (pushLabels[pushState] || pushLabels.checking) + '; ' + unreadLabel);
+                button.title = 'ศูนย์แจ้งเตือน · Push ' + (pushLabels[pushState] || pushLabels.checking);
+            }
+
+            function setPushSubscriptionIndicator(state) {
+                const labels = {
+                    enabled: 'Push เปิดอยู่ แตะเพื่อปิด',
+                    disabled: 'Push ปิดอยู่ แตะเพื่อเปิด',
+                    checking: 'กำลังตรวจสอบสถานะ Push',
+                    error: 'ตรวจสอบสถานะ Push ไม่ได้',
+                    unavailable: 'Push ใช้ได้จากแอป HRBTC ที่ติดตั้งบนมือถือ'
+                };
+                const headerColors = {
+                    enabled: 'text-emerald-300',
+                    disabled: 'text-slate-300',
+                    checking: 'text-amber-300',
+                    error: 'text-amber-300',
+                    unavailable: 'text-slate-400'
+                };
+                const controlColors = {
+                    enabled: 'text-emerald-700',
+                    disabled: 'text-slate-500',
+                    checking: 'text-amber-600',
+                    error: 'text-amber-600',
+                    unavailable: 'text-slate-400'
+                };
+                const headerButton = document.getElementById('notification-bell-button');
+                const headerIcon = document.getElementById('notification-bell-icon');
+                const toggleButton = document.getElementById('push-subscription-button');
+                const toggleIcon = document.getElementById('push-subscription-icon');
+                const headerColorClasses = Object.values(headerColors);
+                const controlColorClasses = Object.values(controlColors);
+                if (headerButton) headerButton.dataset.pushState = state;
+                if (headerIcon) {
+                    headerIcon.classList.remove(...headerColorClasses);
+                    headerIcon.classList.add(headerColors[state] || headerColors.checking);
+                }
+                if (toggleButton) {
+                    toggleButton.title = labels[state] || labels.checking;
+                    toggleButton.setAttribute('aria-label', labels[state] || labels.checking);
+                    toggleButton.setAttribute('aria-pressed', state === 'enabled' ? 'true' : 'false');
+                }
+                if (toggleIcon) {
+                    toggleIcon.classList.remove(...controlColorClasses);
+                    toggleIcon.classList.add(controlColors[state] || controlColors.checking);
+                }
+                updateNotificationBellAccessibility();
+            }
+
             async function refreshPushSubscriptionUI() {
-                const subscriptionSection = document.getElementById('push-subscription-section');
+                const button = document.getElementById('push-subscription-button');
                 if (!window.HRBTC_PWA.isMobilePwaApp()) {
-                    if (subscriptionSection &&
-                        (window.HRBTC_PWA.isMobileDevice() || window.HRBTC_PWA.isStandaloneMode())) {
-                        subscriptionSection.classList.remove('hidden');
-                        const button = document.getElementById('push-subscription-button');
-                        const state = document.getElementById('push-subscription-state');
-                        const help = document.getElementById('push-subscription-help');
-                        if (button) button.classList.add('hidden');
-                        if (state) {
-                            state.textContent = window.HRBTC_PWA.isStandaloneMode()
-                                ? 'ตรวจสอบโหมดแอปไม่ได้'
-                                : 'เปิดจากแอปที่ติดตั้ง';
-                            state.className = 'rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800';
-                        }
-                        if (help) {
-                            help.textContent = window.HRBTC_PWA.isStandaloneMode()
-                                ? 'ระบบยังยืนยันไม่ได้ว่าเป็นแอปมือถือที่ติดตั้งไว้ กรุณาเปิด HRBTC จากไอคอนแอปบนมือถือ'
-                                : 'Push สมัครได้จากแอป HRBTC ที่ติดตั้งบนมือถือเท่านั้น กรุณาเปิดจากไอคอนแอป';
-                        }
-                    } else if (subscriptionSection) {
-                        subscriptionSection.classList.add('hidden');
+                    setPushSubscriptionIndicator('unavailable');
+                    if (button) {
+                        button.classList.add('hidden');
+                        button.disabled = true;
                     }
                     return;
                 }
-                if (subscriptionSection) subscriptionSection.classList.remove('hidden');
-
-                const controls = [
-                    {
-                        button: document.getElementById('push-subscription-button'),
-                        label: document.getElementById('push-subscription-label'),
-                        help: document.getElementById('push-subscription-help'),
-                        state: document.getElementById('push-subscription-state')
-                    }
-                ].filter(control => control.button && control.label);
-                if (!controls.length) return;
-                controls.forEach(control => {
-                    if (control.button) control.button.disabled = true;
-                    if (control.state) control.state.textContent = 'กำลังตรวจสอบฐานข้อมูล';
-                    if (control.help) control.help.textContent = 'กำลังตรวจสอบสถานะ Push ของบัญชีนี้ใน Supabase';
-                });
+                if (button) {
+                    button.classList.remove('hidden');
+                    button.disabled = true;
+                }
+                setPushSubscriptionIndicator('checking');
 
                 let databaseRecords;
                 try {
                     databaseRecords = await getMobilePwaPushSubscriptionRecords();
                 } catch (error) {
                     console.error('[PWA Push] Could not load subscription records from Supabase:', error);
-                    controls.forEach(control => {
-                        if (control.button) control.button.disabled = true;
-                        if (control.state) {
-                            control.state.textContent = 'ตรวจฐานข้อมูลไม่สำเร็จ';
-                            control.state.className = 'rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-800';
-                        }
-                        if (control.help) {
-                            control.help.textContent = 'ตรวจ Supabase ไม่สำเร็จ จึงยังยืนยันสถานะ Push ไม่ได้: ' +
-                                String(error && error.message || error);
-                        }
-                    });
+                    setPushSubscriptionIndicator('error');
                     return;
                 }
 
-                const activeDatabaseRecords = databaseRecords.filter(record =>
-                    record.active === true && record.client_type === 'mobile_pwa'
-                );
                 if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-                    controls.forEach(control => {
-                        control.button.classList.add('hidden');
-                        if (control.help) {
-                            control.help.textContent = 'อุปกรณ์นี้ไม่รองรับ Push; Supabase มี subscription มือถือที่ active ' +
-                                activeDatabaseRecords.length + ' รายการ';
-                        }
-                        if (control.state) {
-                            control.state.textContent = 'อุปกรณ์ไม่รองรับ';
-                            control.state.className = 'rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600';
-                        }
-                    });
+                    setPushSubscriptionIndicator('unavailable');
+                    if (button) button.classList.add('hidden');
                     return;
                 }
 
@@ -13728,49 +13721,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         console.error('[PWA Push] Existing device subscription could not be confirmed in Supabase:', error);
                     }
                 }
-                const vapidKey = getPushVapidPublicKey();
-                controls.forEach(control => {
-                    control.label.textContent = subscription ? 'ปิด' : 'เปิด';
-                    control.button.setAttribute('aria-pressed', subscription ? 'true' : 'false');
-                    control.button.setAttribute('aria-label', subscription
-                        ? 'ปิด Push ของแอปนี้บนมือถือ'
-                        : 'เปิด Push ของแอปนี้บนมือถือ');
-                    if (control.state) {
-                        control.state.textContent = subscription
-                            ? persistenceError ? 'ซิงก์ฐานข้อมูลไม่สำเร็จ' : 'เปิดและยืนยันในฐานข้อมูลแล้ว'
-                            : !vapidKey ? 'ยังไม่ได้ตั้งค่า VAPID'
-                                : Notification.permission === 'denied' ? 'ต้องอนุญาต'
-                                    : activeDatabaseRecords.length
-                                        ? 'ฐานข้อมูลมี ' + activeDatabaseRecords.length + ' อุปกรณ์'
-                                        : 'ยังไม่มีรายการในฐานข้อมูล';
-                        control.state.className = subscription
-                            ? persistenceError
-                                ? 'rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-800'
-                                : 'rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800'
-                            : !vapidKey || Notification.permission === 'denied'
-                                ? 'rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800'
-                                : activeDatabaseRecords.length
-                                    ? 'rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-800'
-                                : 'rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600';
-                    }
-                    control.button.disabled = !subscription && !vapidKey;
-                    if (!control.button.disabled) control.button.classList.remove('hidden');
-                    if (control.help) {
-                        control.help.textContent = subscription
-                            ? persistenceError
-                                ? 'อุปกรณ์มี Push subscription แต่บันทึก/ยืนยันใน Supabase ไม่สำเร็จ: ' +
-                                    String(persistenceError.message || persistenceError)
-                                : subscriptionRecord
-                                    ? 'Supabase ยืนยันว่าอุปกรณ์นี้เปิด Push และมีรายการ active แล้ว'
-                                    : 'ตรวจสอบรายการ Push ใน Supabase ไม่สำเร็จ'
-                            : !vapidKey
-                                ? 'ยังสมัครเครื่องนี้ไม่ได้ เพราะผู้ดูแลระบบยังไม่ได้ตั้งค่า VAPID Public Key'
-                                : Notification.permission === 'denied'
-                                    ? 'สิทธิ์แจ้งเตือนถูกปฏิเสธ โปรดเปิดสิทธิ์ของ HRBTC ในการตั้งค่าเครื่องแล้วกลับมาเปิดแอป'
-                                    : 'เครื่องนี้ยังไม่มี Push subscription; Supabase พบ active ' +
-                                        activeDatabaseRecords.length + ' รายการของบัญชีนี้';
-                    }
-                });
+                setPushSubscriptionIndicator(subscription
+                    ? persistenceError ? 'error' : 'enabled'
+                    : 'disabled');
+                if (button) button.disabled = !subscription && !getPushVapidPublicKey();
             }
 
             function closePushOptInPrompt() {
@@ -13779,10 +13733,16 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
             }
 
             async function showPushOptInPromptAfterLogin(promptWhenNotSubscribed = true) {
-                if (!window.HRBTC_PWA.isMobilePwaApp() || !isLoggedIn || !getPushVapidPublicKey() ||
-                    !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+                if (!window.HRBTC_PWA.isMobilePwaApp()) {
+                    setPushSubscriptionIndicator('unavailable');
                     return;
                 }
+                if (!isLoggedIn) return;
+                if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+                    setPushSubscriptionIndicator('unavailable');
+                    return;
+                }
+                setPushSubscriptionIndicator('checking');
 
                 try {
                     const databaseRecords = await getMobilePwaPushSubscriptionRecords();
@@ -13795,8 +13755,11 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                             record.client_type === 'mobile_pwa'
                         );
                         if (!databaseRecord) await persistMobilePwaPushSubscription(subscription);
+                        setPushSubscriptionIndicator('enabled');
                         return;
                     }
+                    setPushSubscriptionIndicator('disabled');
+                    if (!getPushVapidPublicKey()) return;
                     if (!promptWhenNotSubscribed) return;
 
                     const modal = document.getElementById('push-optin-modal');
@@ -13817,6 +13780,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     modal.classList.remove('hidden');
                 } catch (error) {
                     console.error('[PWA Push] Could not check subscription after login:', error);
+                    setPushSubscriptionIndicator('error');
                     const modal = document.getElementById('push-optin-modal');
                     const title = document.getElementById('push-optin-title');
                     const description = document.getElementById('push-optin-description');
@@ -14978,7 +14942,28 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 if (!employeeId || !notificationKey || !fingerprint) return;
                 const readState = getNotificationReadState();
                 readState[notificationKey] = fingerprint;
+                if (notificationKey === 'new-payslips') {
+                    const itemKeys = window.__notificationReminderItemKeys &&
+                        window.__notificationReminderItemKeys[notificationKey];
+                    if (Array.isArray(itemKeys)) {
+                        const readItemKeys = Array.isArray(readState['read-new-payslip-keys'])
+                            ? readState['read-new-payslip-keys']
+                            : [];
+                        readState['read-new-payslip-keys'] = Array.from(new Set(readItemKeys.concat(itemKeys)));
+                    }
+                }
                 saveNotificationReadState(readState);
+            }
+
+            function getPayslipNotificationKey(payslip) {
+                const fileId = String(payslip['ID ไฟล์'] || payslip.file_id || '').trim();
+                if (fileId) return 'file:' + fileId;
+                return [
+                    payslip['รอบเงินเดือน'] || payslip.period || '',
+                    payslip['ชื่อไฟล์'] || payslip.file_name || '',
+                    payslip['วันที่บันทึก'] || payslip.recorded_at || '',
+                    payslip['ยอดสุทธิ'] || payslip.net_amount || ''
+                ].map(value => String(value).trim()).join('|');
             }
 
             async function updateAppIconBadge(unreadCount) {
@@ -15074,6 +15059,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
                 const currentCycle = getCurrentCycleRange();
                 const daysLeft = getDaysUntil(currentCycle.end);
+                const readState = getNotificationReadState();
 
                 // === 🟢 PHASE D-2: คำนวณจากข้อมูลจริงทั้งหมด ===
 
@@ -15109,6 +15095,30 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     const d = (p["วันที่บันทึก"] || p["บันทึกเมื่อ"] || "").toString().trim();
                     return d && d >= sevenDaysAgoStr;
                 });
+                const recentPayslipKeys = newPayslips.map(getPayslipNotificationKey);
+                const recentPayslipKeySet = new Set(recentPayslipKeys);
+                const storedReadPayslipKeys = Array.isArray(readState['read-new-payslip-keys'])
+                    ? readState['read-new-payslip-keys']
+                    : [];
+                const readPayslipKeys = new Set(storedReadPayslipKeys.filter(key => recentPayslipKeySet.has(key)));
+                const legacyPayslipFingerprint = getNotificationFingerprint({
+                    title: 'สลิปเงินเดือนใหม่',
+                    description: `มีสลิปเงินเดือน ${newPayslips.length} ฉบับเข้าใหม่ใน 7 วันที่ผ่านมา`,
+                    fingerprintSource: JSON.stringify(newPayslips)
+                });
+                if (!storedReadPayslipKeys.length && newPayslips.length > 0 &&
+                    readState['new-payslips'] === legacyPayslipFingerprint) {
+                    recentPayslipKeys.forEach(key => readPayslipKeys.add(key));
+                    readState['read-new-payslip-keys'] = Array.from(readPayslipKeys);
+                    saveNotificationReadState(readState);
+                } else if (storedReadPayslipKeys.length !== readPayslipKeys.size) {
+                    readState['read-new-payslip-keys'] = Array.from(readPayslipKeys);
+                    saveNotificationReadState(readState);
+                }
+                const unreadPayslips = newPayslips.filter(p => !readPayslipKeys.has(getPayslipNotificationKey(p)));
+                window.__notificationReminderItemKeys = window.__notificationReminderItemKeys || Object.create(null);
+                window.__notificationReminderItemKeys['new-payslips'] =
+                    unreadPayslips.map(getPayslipNotificationKey);
 
                 // 5. สถิติจาก calculateAndDisplayStats (ถ้ามี)
                 const cycleStats = window.__currentCycleStats || {};
@@ -15253,15 +15263,15 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
 
                 // Priority 4: ข้อมูลใหม่
-                if (newPayslips.length > 0) {
+                if (unreadPayslips.length > 0) {
                     reminders.push({
                         title: 'สลิปเงินเดือนใหม่',
-                        description: `มีสลิปเงินเดือน ${newPayslips.length} ฉบับเข้าใหม่ใน 7 วันที่ผ่านมา`,
+                        description: `มีสลิปเงินเดือนใหม่ ${unreadPayslips.length} ฉบับที่ยังไม่เปิด`,
                         icon: 'fa-file-invoice-dollar',
                         color: 'bg-emerald-50 text-emerald-700',
-                        badge: newPayslips.length,
+                        badge: unreadPayslips.length,
                         readKey: 'new-payslips',
-                        fingerprintSource: JSON.stringify(newPayslips),
+                        fingerprintSource: JSON.stringify(unreadPayslips.map(getPayslipNotificationKey)),
                         actionPage: 'payslip'
                     });
                 }
@@ -15326,7 +15336,6 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     </button>`;
                 };
 
-                const readState = getNotificationReadState();
                 const reminderFingerprints = {};
                 const hasEmployee = Boolean(String(currentEmployeeId || '').trim());
                 const unreadReminders = reminders.filter(reminder => {
@@ -15350,8 +15359,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                 const alertCount = unreadReminders.length;
                 const bellBadge = document.getElementById("bell-badge");
+                const bellButton = document.getElementById('notification-bell-button');
                 if (bellBadge) {
-                    const bellButton = bellBadge.closest('button');
                     if (alertCount > 0) {
                         bellBadge.textContent = alertCount > 99 ? '99+' : String(alertCount);
                         bellBadge.classList.remove("hidden");
@@ -15359,12 +15368,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         bellBadge.classList.add("hidden");
                         bellBadge.textContent = "";
                     }
-                    if (bellButton) {
-                        bellButton.setAttribute('aria-label', alertCount > 0
-                            ? `การแจ้งเตือน มีรายการที่ยังไม่เปิด ${alertCount} รายการ`
-                            : 'การแจ้งเตือน');
-                    }
                 }
+                if (bellButton) bellButton.dataset.unreadCount = String(alertCount);
+                updateNotificationBellAccessibility();
                 updateAppIconBadge(alertCount);
             }
 
@@ -33187,11 +33193,12 @@ ${slip.textSample}
                     }
 
                     const originalButtonContent = button ? button.innerHTML : '';
+                    let monitoringQueue = false;
                     if (button) {
                         button.disabled = true;
                         button.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> กำลังส่งคำขอ…';
                     }
-                    if (status) status.textContent = 'กำลังค้นหาพนักงานที่สมัครรับ Push…';
+                    if (status) status.textContent = 'กำลังตรวจสอบรายชื่อผู้รับแจ้งเตือน…';
                     try {
                         const auth = { adminId: currentEmployeeId };
                         const preview = await postAction('adminPushDispatch', {
@@ -33219,7 +33226,7 @@ ${slip.textSample}
                             operation: 'enqueue'
                         }, { skipPerf: true });
                         if (!queued || queued.status !== 'success') {
-                            throw new Error(queued && queued.message || 'เพิ่มคิวทดสอบ Push ไม่สำเร็จ');
+                            throw new Error(queued && queued.message || 'ส่งคำขอทดสอบแจ้งเตือนไม่สำเร็จ');
                         }
                         const queueIds = Array.isArray(queued.queueIds) ? queued.queueIds : [];
                         if (!queueIds.length) {
@@ -33229,72 +33236,84 @@ ${slip.textSample}
                             return;
                         }
                         if (queueIds.length !== Number(queued.recipientCount)) {
-                            throw new Error('จำนวนรายการในคิว Push ไม่ตรงกับจำนวนพนักงานที่สมัครรับแจ้งเตือน');
+                            throw new Error('จำนวนผู้รับที่ระบบเตรียมส่งไม่ตรงกับจำนวนพนักงานที่สมัครรับแจ้งเตือน');
                         }
 
-                        const queuedMessage = 'เพิ่มคิวทดสอบแล้ว ระบบกำลังส่งเบื้องหลังไปยัง ' + queueIds.length + ' คน';
+                        const queuedMessage = 'รับคำขอแล้ว กำลังส่งแจ้งเตือนไปยังพนักงาน ' + queueIds.length + ' คน';
                         if (status) status.textContent = queuedMessage;
                         showToast(queuedMessage, 'info');
+                        monitoringQueue = true;
+                        if (button) {
+                            button.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> กำลังตรวจสอบผล…';
+                        }
 
                         const monitorQueue = async () => {
-                            const pollDelays = [1000, 2000, 4000, 8000, 15000];
-                            for (const delay of pollDelays) {
-                                await new Promise(resolve => setTimeout(resolve, delay));
-                                const latest = await postAction('adminPushDispatch', {
-                                    ...auth,
-                                    operation: 'status',
-                                    queueIds: queueIds
-                                }, { skipPerf: true });
-                                if (!latest || latest.status !== 'success' || !Array.isArray(latest.data)) {
-                                    console.error('[PWA Push] Could not verify delivery status:', latest);
-                                    if (status) status.textContent = 'เพิ่มคิวแล้ว แต่ตรวจสอบผลการส่งไม่ได้';
-                                    return;
-                                }
+                            try {
+                                const pollDelays = [1000, 2000, 4000, 8000, 15000];
+                                for (const delay of pollDelays) {
+                                    await new Promise(resolve => setTimeout(resolve, delay));
+                                    const latest = await postAction('adminPushDispatch', {
+                                        ...auth,
+                                        operation: 'status',
+                                        queueIds: queueIds
+                                    }, { skipPerf: true });
+                                    if (!latest || latest.status !== 'success' || !Array.isArray(latest.data)) {
+                                        console.error('[PWA Push] Could not verify delivery status:', latest);
+                                        if (status) status.textContent = 'ระบบรับคำขอแล้ว แต่ตรวจสอบผลไม่ได้ในขณะนี้ โปรดตรวจมือถือผู้รับก่อนทดสอบซ้ำ';
+                                        return;
+                                    }
 
-                                const statusById = new Map(latest.data.map(row => [String(row.id), String(row.status || 'queued')]));
-                                const finalQueueRows = queueIds.map(id => ({
-                                    id: id,
-                                    status: statusById.get(String(id)) || 'queued'
-                                }));
-                                const allProcessed = finalQueueRows.every(row =>
-                                    ['sent', 'partial', 'failed'].includes(row.status)
-                                );
-                                if (allProcessed) {
-                                    const sentCount = finalQueueRows.filter(row => row.status === 'sent').length;
-                                    const partialCount = finalQueueRows.filter(row => row.status === 'partial').length;
-                                    const failedCount = finalQueueRows.filter(row => row.status === 'failed').length;
-                                    const message = sentCount === queueIds.length
-                                        ? 'ระบบส่งคำขอ Push ผ่านบริการแจ้งเตือนแล้ว ' + sentCount + ' คน — โปรดตรวจสอบอุปกรณ์ปลายทาง'
-                                        : 'ผลทดสอบ Push: ส่งผ่านบริการได้ ' + (sentCount + partialCount) +
-                                            ' คน, ล้มเหลวทุกอุปกรณ์ ' + failedCount + ' คน' +
-                                            (partialCount ? ', มีอุปกรณ์บางเครื่องของ ' + partialCount + ' คนส่งไม่สำเร็จ' : '');
-                                    if (status) status.textContent = message;
-                                    return;
-                                }
+                                    const statusById = new Map(latest.data.map(row => [String(row.id), String(row.status || 'queued')]));
+                                    const finalQueueRows = queueIds.map(id => ({
+                                        id: id,
+                                        status: statusById.get(String(id)) || 'queued'
+                                    }));
+                                    const allProcessed = finalQueueRows.every(row =>
+                                        ['sent', 'partial', 'failed'].includes(row.status)
+                                    );
+                                    if (allProcessed) {
+                                        const sentCount = finalQueueRows.filter(row => row.status === 'sent').length;
+                                        const partialCount = finalQueueRows.filter(row => row.status === 'partial').length;
+                                        const failedCount = finalQueueRows.filter(row => row.status === 'failed').length;
+                                        const message = sentCount === queueIds.length
+                                            ? 'ส่งคำขอแจ้งเตือนไปยังอุปกรณ์ครบ ' + sentCount + ' คนแล้ว — โปรดตรวจมือถือผู้รับ'
+                                            : 'ผลทดสอบ: ส่งคำขอแจ้งเตือนได้ ' + (sentCount + partialCount) +
+                                                ' คน, ไม่สำเร็จทุกอุปกรณ์ ' + failedCount + ' คน' +
+                                                (partialCount ? ', บางเครื่องของ ' + partialCount + ' คนยังส่งไม่สำเร็จ' : '');
+                                        if (status) status.textContent = message;
+                                        return;
+                                    }
 
-                                const processingCount = finalQueueRows.filter(row => row.status === 'processing').length;
-                                const queuedCount = finalQueueRows.filter(row => row.status === 'queued').length;
-                                if (status) {
-                                    status.textContent = processingCount
-                                        ? 'Edge Function กำลังส่ง Push (' + processingCount + ' คน)' +
-                                            (queuedCount ? ', รอเริ่มส่งอีก ' + queuedCount + ' คน' : '')
-                                        : 'คิวถูกบันทึกแล้ว กำลังรอ Edge Function เริ่มส่ง (' + queuedCount + ' คน)';
+                                    const processingCount = finalQueueRows.filter(row => row.status === 'processing').length;
+                                    const queuedCount = finalQueueRows.filter(row => row.status === 'queued').length;
+                                    if (status) {
+                                        status.textContent = processingCount
+                                            ? 'กำลังส่งแจ้งเตือนให้ ' + processingCount + ' คน' +
+                                                (queuedCount ? ' และรอเริ่มส่งอีก ' + queuedCount + ' คน' : '')
+                                            : 'รับคำขอแล้ว กำลังรอเริ่มส่งให้ ' + queuedCount + ' คน';
+                                    }
+                                }
+                                if (status) status.textContent = 'ระบบรับคำขอแล้ว แต่ยังยืนยันผลส่งไม่ได้ในขณะนี้ โปรดตรวจมือถือผู้รับก่อนทดสอบซ้ำ';
+                            } catch (error) {
+                                console.error('[PWA Push] Could not monitor delivery status:', error);
+                                if (status) status.textContent = 'ระบบรับคำขอแล้ว แต่ตรวจสอบผลไม่ได้ในขณะนี้ โปรดตรวจมือถือผู้รับก่อนทดสอบซ้ำ';
+                            } finally {
+                                monitoringQueue = false;
+                                if (button) {
+                                    button.disabled = false;
+                                    button.innerHTML = originalButtonContent;
                                 }
                             }
-                            if (status) status.textContent = 'คิวถูกบันทึกแล้ว ระบบส่งต่อเบื้องหลัง แต่ยังรอผลยืนยันจาก Edge Function';
                         };
 
-                        void monitorQueue().catch(error => {
-                            console.error('[PWA Push] Could not monitor delivery status:', error);
-                            if (status) status.textContent = 'เพิ่มคิวแล้ว แต่ตรวจสอบผลการส่งไม่ได้';
-                        });
+                        void monitorQueue();
                     } catch (error) {
                         console.error('[PWA Push] Test notification request failed:', error);
                         const message = String(error && error.message ? error.message : 'เชื่อมต่อระบบ Push ไม่สำเร็จ');
                         if (status) status.textContent = 'ทดสอบไม่สำเร็จ: ' + message;
                         showToast('ทดสอบ Push ไม่สำเร็จ: ' + message, 'error');
                     } finally {
-                        if (button) {
+                        if (button && !monitoringQueue) {
                             button.disabled = false;
                             button.innerHTML = originalButtonContent;
                         }
