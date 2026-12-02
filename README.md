@@ -24,7 +24,7 @@
 - แสดงคำเชิญติดตั้งหลัง login สำเร็จเฉพาะมือถือ; ปิดได้/ปิดเองใน 12 วินาที และซ่อน 30 วันหลังปิด
 - Android ใช้ native install prompt เมื่อ browser รองรับ; iPhone/iPad แสดงคำแนะนำ Add to Home Screen เนื่องจาก Safari ไม่มี auto-install API
 - `/employee.html` และ `/admin.html` เป็น entrypoint แยกโหมด; การยืนยันสิทธิ์ Admin ยังคงตรวจใน frontend และต้องคง backend authorization เป็นหลัก
-- รัน `supabase_rebuild_all.sql` เพื่อเพิ่มตาราง `push_subscriptions` และคิวส่ง Push
+- รัน `supabase_rebuild_all.sql` ซ้ำได้เพื่อเพิ่ม/อัปเดต schema; สคริปต์ใช้ migration แบบ idempotent และไม่ reset/truncate ตาราง (มี cleanup เฉพาะแถวพนักงาน `emp_id='admin'` ที่ซ้ำ)
 - Source ของ Supabase Edge Function `push-send` อยู่ใน `supabase/functions/push-send` ภายในโฟลเดอร์นี้; ให้อัปโหลดโฟลเดอร์นี้ขึ้น GitHub ทั้งหมด แล้วเปิด Terminal ที่โฟลเดอร์นี้และ deploy ด้วย `supabase functions deploy push-send --project-ref uldeugqrkabplavusoci`
 - ตั้งค่า Edge Function secrets: `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `SUPABASE_SERVICE_ROLE_KEY`; ไม่ต้องตั้ง `VAPID_PUBLIC_KEY` เป็น Secret เพราะ Edge Function อ่านจาก `system_settings`
 - ตั้ง VAPID Public Key ใน Admin → ตั้งค่าระบบ → ฐานข้อมูล → Web Push Notification; ไม่ต้องแก้ `config.js`
@@ -32,8 +32,8 @@
 - ใช้ Public Key และ `VAPID_PRIVATE_KEY` จาก key pair เดียวกัน
 - ใส่เฉพาะ Public Key ในหน้าเว็บ; เก็บ VAPID Private Key และ Service Role Key ใน Supabase Edge Function Secrets เท่านั้น
 - พนักงานสมัครรับ Push ได้จากแอป HRBTC ที่ติดตั้งบนมือถือเท่านั้น; หน้าเว็บบนคอมยังใช้ศูนย์แจ้งเตือนในระบบตามปกติ และไม่มีปุ่มสมัคร Push
-- Admin ใช้หน้าเว็บตั้งค่า VAPID และทดสอบส่งไปยังพนักงานที่เปิดรับ Push ในแอปมือถือ; ปุ่มทดสอบไม่สมัคร Push ให้ Admin และไม่ส่งกลับไปยังผู้กด
-- คิวทดสอบเลือกเฉพาะ subscription ที่ระบุ `client_type = mobile_pwa`; สำหรับฐานข้อมูลเดิม ให้รันเฉพาะ `ALTER TABLE public.push_subscriptions ADD COLUMN IF NOT EXISTS client_type TEXT;` ใน Supabase SQL Editor ไม่ต้องรัน `supabase_rebuild_all.sql` ซ้ำเพียงเพื่อเพิ่มคอลัมน์นี้ โดย subscription มือถือที่มีอยู่จะถูกระบุใหม่เมื่อเจ้าของเปิดแอปและล็อกอิน
+- Admin ใช้หน้าเว็บตั้งค่า VAPID และทดสอบส่งไปยังพนักงานที่เปิดรับ Push ในแอปมือถือ; ระบบยกเว้นเฉพาะบัญชี System Admin (`emp_id=admin`) ส่วนพนักงานที่มีสิทธิ Admin จะถูกรวมเป็นผู้รับหากสมัครไว้
+- คิวทดสอบเลือกเฉพาะ subscription ที่ระบุ `client_type = mobile_pwa`; รัน `supabase_rebuild_all.sql` เพื่อเพิ่มคอลัมน์นี้ในฐานข้อมูลเดิมได้อย่างปลอดภัย โดย subscription มือถือที่มีอยู่จะถูกระบุใหม่เมื่อเจ้าของเปิดแอปและล็อกอิน
 - ปุ่มทดสอบจะเพิ่มคิวเฉพาะพนักงานที่สมัครรับ Push แล้ว จากนั้นรอสถานะจาก Edge Function สูงสุด 6 วินาที; `sent` หมายถึง Push service รับคำขอแล้ว ไม่ได้รับประกันว่า OS จะแสดงป๊อปอัป ต้องตรวจอุปกรณ์ปลายทางด้วย
 - Push ต้องทดสอบบน HTTPS เท่านั้น; iPhone/iPad ต้องติดตั้ง PWA ใน Standalone mode ก่อนสมัครรับ Notification
 

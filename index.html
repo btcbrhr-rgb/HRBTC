@@ -8945,7 +8945,7 @@
                                             class="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2">
                                             <i class="fa-solid fa-paper-plane" aria-hidden="true"></i> ทดสอบส่งถึงพนักงานที่เปิดรับแจ้งเตือน
                                         </button>
-                                        <p id="push-test-status" role="status" aria-live="polite" class="text-[10px] leading-relaxed text-slate-500">ส่งถึงพนักงานที่เปิดรับ Push ในแอป HRBTC บนมือถือ โดยไม่ส่งกลับไปยัง Admin ผู้ทดสอบ</p>
+                                        <p id="push-test-status" role="status" aria-live="polite" class="text-[10px] leading-relaxed text-slate-500">ยกเว้นเฉพาะบัญชี System Admin (รหัส admin); พนักงานที่มีสิทธิ Admin ยังเป็นผู้รับได้</p>
                                     </div>
                                 </div>
                             </div>
@@ -32684,7 +32684,7 @@ ${slip.textSample}
                     steps: [
                         'กด “สร้าง VAPID Key Pair” หรือวาง Public Key ที่ได้จากคู่กุญแจเดิม แล้วบันทึกการตั้งค่าระบบ',
                         'นำ Private Key จากคู่เดียวกันไปตั้งเป็น VAPID_PRIVATE_KEY ใน Supabase Edge Function Secrets; ตั้ง VAPID_SUBJECT และ SUPABASE_SERVICE_ROLE_KEY ตามค่าที่ระบบ/องค์กรกำหนด โดยห้ามบันทึก Private Key ในระบบ HR',
-                        'พนักงานสมัครรับ Push จากเว็บหรือ PWA ด้วยปุ่มในศูนย์แจ้งเตือน; Admin กดปุ่มทดสอบเพื่อส่งไปยังพนักงานทุกคนที่สมัครแล้ว โดยไม่ส่งกลับไปยังบัญชี Admin ที่กดปุ่ม'
+                        'พนักงานสมัครรับ Push จากแอป HRBTC บนมือถือ; ปุ่มทดสอบส่งให้ subscription mobile_pwa โดยยกเว้นเฉพาะบัญชี System Admin (emp_id=admin); พนักงานที่มีสิทธิ Admin ยังเป็นผู้รับได้'
                     ],
                     sources: [
                         'สร้างคู่กุญแจได้จากปุ่ม “สร้าง VAPID Key Pair” ในการ์ดนี้',
@@ -33019,6 +33019,10 @@ ${slip.textSample}
                     document.getElementById('vapid-generate-button')?.focus();
                 }
 
+                function isSystemAdminEmployeeId(employeeId) {
+                    return String(employeeId || '').trim().toLowerCase() === 'admin';
+                }
+
                 async function testPushNotificationToSubscribedEmployees() {
                     const button = document.getElementById('push-test-button');
                     const status = document.getElementById('push-test-status');
@@ -33053,16 +33057,16 @@ ${slip.textSample}
                         const recipientIds = Array.from(new Set(
                             (subscriptions || [])
                                 .map(subscription => String(subscription.emp_id || '').trim())
-                                .filter(empId => empId && empId !== String(currentEmployeeId))
+                                .filter(empId => empId && !isSystemAdminEmployeeId(empId))
                         ));
                         if (!recipientIds.length) {
-                            const message = 'ยังไม่มีพนักงานคนอื่นเปิดรับ Push จากแอป HRBTC บนมือถือ';
+                            const message = 'ไม่พบพนักงานที่เปิดรับ Push จากแอป HRBTC บนมือถือ (ไม่นับบัญชี System Admin)';
                             if (status) status.textContent = message;
                             showToast(message, 'warning');
                             return;
                         }
 
-                        if (!window.confirm(`ยืนยันส่งข้อความทดสอบไปยังพนักงานที่เปิดรับ Push จากแอป HRBTC บนมือถือ จำนวน ${recipientIds.length} คนหรือไม่? บัญชี Admin ที่กดปุ่มจะไม่รวมในผู้รับ`)) {
+                        if (!window.confirm(`ยืนยันส่งข้อความทดสอบไปยังพนักงานที่เปิดรับ Push จากแอป HRBTC บนมือถือ จำนวน ${recipientIds.length} คนหรือไม่? ยกเว้นเฉพาะบัญชี System Admin (emp_id=admin); พนักงานที่มีสิทธิ Admin รวมเป็นผู้รับ`)) {
                             if (status) status.textContent = 'ยกเลิกการส่งทดสอบ';
                             return;
                         }
