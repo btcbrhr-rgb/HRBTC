@@ -8929,6 +8929,16 @@
                                     <p id="push-vapid-key-error" role="alert" class="hidden text-[10px] font-semibold text-rose-600">รูปแบบคีย์ไม่ถูกต้อง กรุณาวาง VAPID Public Key แบบ Base64 URL-safe</p>
                                     <p class="text-[10px] leading-relaxed text-amber-700">Private Key จะแสดงชั่วคราวเพื่อคัดลอกไปตั้งใน Supabase Edge Function Secrets เท่านั้น ระบบ HR จะไม่บันทึก Private Key</p>
                                     <div class="mt-3 flex flex-col gap-2 border-t border-cyan-100 pt-3 sm:flex-row sm:items-center">
+                                        <div class="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
+                                            <button type="button" id="admin-push-subscription-button" onclick="togglePushSubscription()"
+                                                class="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-cyan-200 bg-white px-4 py-2.5 text-xs font-bold text-cyan-800 transition-colors hover:bg-cyan-50 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:ring-offset-2"
+                                                aria-label="เปิดหรือปิดการแจ้งเตือนบนเบราว์เซอร์นี้" aria-describedby="admin-push-subscription-help">
+                                                <i class="fa-solid fa-bell" aria-hidden="true"></i><span id="admin-push-subscription-label">เปิดการแจ้งเตือนบนเบราว์เซอร์นี้</span>
+                                            </button>
+                                            <p id="admin-push-subscription-help" role="status" aria-live="polite" class="text-[10px] leading-relaxed text-slate-500">กดปุ่มนี้เพื่อสมัครรับ Push จากเว็บเบราว์เซอร์นี้ ไม่ต้องติดตั้งแอป</p>
+                                        </div>
+                                    </div>
+                                    <div class="flex flex-col gap-2 border-t border-cyan-100 pt-3 sm:flex-row sm:items-center">
                                         <button type="button" id="push-test-button" onclick="testPushNotificationToCurrentAccount()"
                                             class="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2">
                                             <i class="fa-solid fa-paper-plane" aria-hidden="true"></i> ทดสอบส่งแจ้งเตือน
@@ -13544,35 +13554,55 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
             }
 
             async function refreshPushSubscriptionUI() {
-                const button = document.getElementById('push-subscription-button');
-                const label = document.getElementById('push-subscription-label');
-                const help = document.getElementById('push-subscription-help');
-                if (!button || !label || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-                    if (button) button.classList.add('hidden');
-                    if (help) help.textContent = 'เบราว์เซอร์หรืออุปกรณ์นี้ยังไม่รองรับการแจ้งเตือนแบบ Push';
+                const controls = [
+                    {
+                        button: document.getElementById('push-subscription-button'),
+                        label: document.getElementById('push-subscription-label'),
+                        help: document.getElementById('push-subscription-help')
+                    },
+                    {
+                        button: document.getElementById('admin-push-subscription-button'),
+                        label: document.getElementById('admin-push-subscription-label'),
+                        help: document.getElementById('admin-push-subscription-help'),
+                        browserLabel: true
+                    }
+                ].filter(control => control.button && control.label);
+                if (!controls.length) return;
+                if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+                    controls.forEach(control => {
+                        control.button.classList.add('hidden');
+                        if (control.help) control.help.textContent = 'เบราว์เซอร์หรืออุปกรณ์นี้ยังไม่รองรับการแจ้งเตือนแบบ Push';
+                    });
                     return;
                 }
                 const vapidKey = getPushVapidPublicKey();
                 if (!vapidKey) {
-                    button.disabled = true;
-                    label.textContent = 'ยังเปิดการแจ้งเตือนไม่ได้';
-                    if (help) help.textContent = 'ระบบยังไม่ได้ตั้งค่า VAPID Public Key ผู้ดูแลระบบต้องตั้งค่าก่อนจึงจะเปิดรับ Push ได้';
+                    controls.forEach(control => {
+                        control.button.disabled = true;
+                        control.label.textContent = 'ยังเปิดการแจ้งเตือนไม่ได้';
+                        if (control.help) control.help.textContent = 'ระบบยังไม่ได้ตั้งค่า VAPID Public Key ผู้ดูแลระบบต้องตั้งค่าก่อนจึงจะเปิดรับ Push ได้';
+                    });
                     return;
                 }
-                button.disabled = false;
+                controls.forEach(control => {
+                    control.button.disabled = false;
+                    control.button.classList.remove('hidden');
+                });
                 const registration = await navigator.serviceWorker.ready;
                 const subscription = await registration.pushManager.getSubscription();
-                label.textContent = subscription
-                    ? 'ปิดการแจ้งเตือนบนอุปกรณ์'
-                    : 'เปิดการแจ้งเตือนบนอุปกรณ์';
-                button.setAttribute('aria-pressed', subscription ? 'true' : 'false');
-                if (help) {
-                    help.textContent = subscription
-                        ? 'อุปกรณ์นี้เปิดรับการแจ้งเตือนแล้ว แตะปุ่มเพื่อปิด'
-                        : Notification.permission === 'denied'
-                            ? 'การแจ้งเตือนถูกปฏิเสธไว้ โปรดอนุญาต HRBTC ในการตั้งค่าเว็บไซต์ของเบราว์เซอร์'
-                            : 'การติดตั้งแอปจะไม่ขอสิทธิ์แจ้งเตือนให้อัตโนมัติ แตะปุ่มด้านล่างเพื่อให้เบราว์เซอร์ถามสิทธิ์';
-                }
+                controls.forEach(control => {
+                    control.label.textContent = subscription
+                        ? (control.browserLabel ? 'ปิดการแจ้งเตือนบนเบราว์เซอร์นี้' : 'ปิดการแจ้งเตือนบนอุปกรณ์')
+                        : (control.browserLabel ? 'เปิดการแจ้งเตือนบนเบราว์เซอร์นี้' : 'เปิดการแจ้งเตือนบนอุปกรณ์');
+                    control.button.setAttribute('aria-pressed', subscription ? 'true' : 'false');
+                    if (control.help) {
+                        control.help.textContent = subscription
+                            ? 'เบราว์เซอร์นี้เปิดรับการแจ้งเตือนแล้ว แตะปุ่มเพื่อปิด'
+                            : Notification.permission === 'denied'
+                                ? 'การแจ้งเตือนถูกปฏิเสธไว้ โปรดอนุญาต HRBTC ในการตั้งค่าเว็บไซต์ของเบราว์เซอร์'
+                                : 'กดปุ่มเพื่อสมัครรับ Push บนเว็บเบราว์เซอร์นี้ แล้วอนุญาตเมื่อเบราว์เซอร์ถาม ไม่ต้องติดตั้งแอป';
+                    }
+                });
             }
 
             function closePushOptInPrompt() {
@@ -32132,6 +32162,9 @@ ${slip.textSample}
                             document.getElementById("setting-defaultCentralProject").value = s.defaultCentralProject || "(00)บุรีรัมย์";
                             const pushVapidKeyInput = document.getElementById("setting-pushVapidPublicKey");
                             if (pushVapidKeyInput) pushVapidKeyInput.value = String(s.pushVapidPublicKey ?? '').trim();
+                            if (typeof systemSettings === 'object' && systemSettings) {
+                                systemSettings.pushVapidPublicKey = String(s.pushVapidPublicKey ?? '').trim();
+                            }
                             const pushVapidStatus = document.getElementById("push-vapid-setting-status");
                             if (pushVapidStatus) {
                                 const isPushVapidConfigured = !!(pushVapidKeyInput && pushVapidKeyInput.value);
@@ -32214,6 +32247,11 @@ ${slip.textSample}
                         }
                     } catch (err) {
                         showToast("❌ เชื่อมต่อ API ล้มเหลว: " + err.message, "error");
+                    }
+                    try {
+                        await refreshPushSubscriptionUI();
+                    } catch (pushUiError) {
+                        console.error('[Settings] Could not refresh Push subscription controls:', pushUiError);
                     }
                 }
 
@@ -32473,7 +32511,7 @@ ${slip.textSample}
                     steps: [
                         'กด “สร้าง VAPID Key Pair” หรือวาง Public Key ที่ได้จากคู่กุญแจเดิม แล้วบันทึกการตั้งค่าระบบ',
                         'นำ Private Key จากคู่เดียวกันไปตั้งเป็น VAPID_PRIVATE_KEY ใน Supabase Edge Function Secrets; ตั้ง VAPID_SUBJECT และ SUPABASE_SERVICE_ROLE_KEY ตามค่าที่ระบบ/องค์กรกำหนด โดยห้ามบันทึก Private Key ในระบบ HR',
-                        'สมัคร Push บนอุปกรณ์ทดสอบด้วยบัญชีพนักงานเดียวกับที่ล็อกอิน แล้วกด “ทดสอบส่งแจ้งเตือน”'
+                        'ในหน้า Admin ให้กดปุ่มสมัครรับแจ้งเตือนในการ์ด Web Push นี้; ในบัญชีพนักงานให้เปิดศูนย์แจ้งเตือนแล้วกดปุ่มสมัคร จากนั้นอนุญาตในเบราว์เซอร์ที่ต้องการใช้'
                     ],
                     sources: [
                         'สร้างคู่กุญแจได้จากปุ่ม “สร้าง VAPID Key Pair” ในการ์ดนี้',
@@ -32840,7 +32878,7 @@ ${slip.textSample}
                             .eq('active', true);
                         if (subscriptionError) throw subscriptionError;
                         if (!count) {
-                            const message = 'บัญชีนี้ยังไม่มีอุปกรณ์สมัคร Push — เปิดแอปบนมือถือด้วยบัญชีเดียวกันแล้วสมัครก่อน';
+                            const message = 'บัญชีนี้ยังไม่มีอุปกรณ์สมัคร Push — ในเว็บนี้เปิด “การแจ้งเตือน” แล้วกด “เปิดการแจ้งเตือนบนอุปกรณ์” ด้วยบัญชีนี้ก่อนทดสอบ';
                             if (status) status.textContent = message;
                             showToast(message, 'warning');
                             return;
@@ -33009,6 +33047,11 @@ ${slip.textSample}
                         if (saveOk) {
                             if (typeof systemSettings === 'object' && systemSettings) {
                                 systemSettings.pushVapidPublicKey = pushVapidPublicKey;
+                            }
+                            try {
+                                await refreshPushSubscriptionUI();
+                            } catch (pushUiError) {
+                                console.error('[Settings] Could not refresh Push subscription controls after save:', pushUiError);
                             }
                             const pushVapidStatus = document.getElementById("push-vapid-setting-status");
                             if (pushVapidStatus) {
