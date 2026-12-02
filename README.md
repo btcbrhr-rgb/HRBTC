@@ -25,8 +25,11 @@
 - Android ใช้ native install prompt เมื่อ browser รองรับ; iPhone/iPad แสดงคำแนะนำ Add to Home Screen เนื่องจาก Safari ไม่มี auto-install API
 - `/employee.html` และ `/admin.html` เป็น entrypoint แยกโหมด; การยืนยันสิทธิ์ Admin ยังคงตรวจใน frontend และต้องคง backend authorization เป็นหลัก
 - รัน `supabase_rebuild_all.sql` ซ้ำได้เพื่อเพิ่ม/อัปเดต schema; สคริปต์ใช้ migration แบบ idempotent และไม่ reset/truncate ตาราง (มี cleanup เฉพาะแถวพนักงาน `emp_id='admin'` ที่ซ้ำ)
-- Source ของ Supabase Edge Function `push-send` อยู่ใน `supabase/functions/push-send` ภายในโฟลเดอร์นี้; ให้อัปโหลดโฟลเดอร์นี้ขึ้น GitHub ทั้งหมด แล้วเปิด Terminal ที่โฟลเดอร์นี้และ deploy ด้วย `supabase functions deploy push-send --project-ref uldeugqrkabplavusoci`
-- ตั้งค่า Edge Function secrets: `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `SUPABASE_SERVICE_ROLE_KEY`; ไม่ต้องตั้ง `VAPID_PUBLIC_KEY` เป็น Secret เพราะ Edge Function อ่านจาก `system_settings`
+- Source ของ Supabase Edge Function `push-send` อยู่ใน `supabase/functions/push-send` ภายในโฟลเดอร์นี้; ให้อัปโหลดโฟลเดอร์นี้ขึ้น GitHub ทั้งหมด แล้วเปิด Terminal ที่โฟลเดอร์นี้และ deploy ด้วย `supabase functions deploy push-send --no-verify-jwt --project-ref uldeugqrkabplavusoci` (ตัวฟังก์ชันตรวจ shared secret เอง)
+- ก่อนเปิด Push ให้รัน `supabase_rebuild_all.sql` เวอร์ชันล่าสุดเพื่อปิด client access ของ `push_subscriptions` และ `push_dispatch_queue`; Frontend จัดการ subscription และคิวทดสอบผ่าน GAS ซึ่งตรวจ session แทนการใช้ anon key เข้าตารางโดยตรง
+- ตั้งค่า Edge Function secrets: `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `SUPABASE_SERVICE_ROLE_KEY` และ `PUSH_DISPATCH_SECRET`; ไม่ต้องตั้ง `VAPID_PUBLIC_KEY` เป็น Secret เพราะ Edge Function อ่านจาก `system_settings`
+- `PUSH_DISPATCH_SECRET` ให้สร้างเป็นค่าสุ่มแบบ hex 64 ตัว และตั้งค่าเดียวกันทั้ง Supabase Edge Function Secrets และ Supabase Vault (`hrbtc_push_dispatch_secret`) เพื่อให้ trigger เรียก Edge Function ได้; ตั้ง Edge Secret ด้วย `supabase secrets set PUSH_DISPATCH_SECRET=YOUR_64_HEX_SECRET --project-ref uldeugqrkabplavusoci` และเพิ่มค่าใน Vault ผ่าน SQL Editor ด้วย `select vault.create_secret('<64-hex-secret>', 'hrbtc_push_dispatch_secret', 'HRBTC push dispatch authentication');` โดยแทน placeholder ด้วยค่าจริงเดียวกัน ห้ามใส่ secret ใน source control
+- Deploy GAS `GAS-Backend/Code.gs` พร้อม Frontend และ Edge Function; การทดสอบ end-to-end จะยังไม่ทำงานจนกว่าจะตั้ง Vault/Edge Function secret ให้ตรงกันและ deploy ทุกส่วน
 - ตั้ง VAPID Public Key ใน Admin → ตั้งค่าระบบ → ฐานข้อมูล → Web Push Notification; ไม่ต้องแก้ `config.js`
 - กด “สร้าง VAPID Key Pair” ในหน้านี้เพื่อสร้างคีย์โดยไม่ใช้ Terminal; คัดลอก Private Key ไปยัง Supabase Secret `VAPID_PRIVATE_KEY` ทันที
 - ใช้ Public Key และ `VAPID_PRIVATE_KEY` จาก key pair เดียวกัน

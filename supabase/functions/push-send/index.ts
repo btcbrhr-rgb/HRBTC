@@ -4,16 +4,29 @@ import webpush from 'npm:web-push@3.6.7';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-push-dispatch-secret',
 };
+
+function secretsMatch(expected: string, provided: string): boolean {
+  if (!expected || expected.length !== provided.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < expected.length; i++) mismatch |= expected.charCodeAt(i) ^ provided.charCodeAt(i);
+  return mismatch === 0;
+}
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
-  const anonKey = Deno.env.get('SUPABASE_ANON_KEY') || '';
-  if (anonKey && req.headers.get('apikey') !== anonKey) {
+  const dispatchSecret = Deno.env.get('PUSH_DISPATCH_SECRET') || '';
+  if (!dispatchSecret) {
+    return new Response(JSON.stringify({ error: 'Push dispatch authentication is not configured' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+  if (!secretsMatch(dispatchSecret, req.headers.get('x-push-dispatch-secret') || '')) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -63,12 +76,59 @@ serve(async (req) => {
     });
   }
 
-  const empId = typeof payload.empId === 'string' ? payload.empId : null;
+  const queueId = Number(payload.queueId);
+  if (!Number.isSafeInteger(queueId) || queueId < 1) {
+    return new Response(JSON.stringify({ error: 'Invalid queue ID' }), {
+      status: 400,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+  const { data: queue, error: queueReadError } = await supabase
+    .from('push_dispatch_queue')
+    .select('id, emp_id, title, body, url, tag')
+    .eq('id', queueId)
+    .eq('status', 'queued')
+    .maybeSingle();
+  if (queueReadError) {
+    console.error('[push-send] Could not load queued notification:', queueReadError);
+    return new Response(JSON.stringify({ error: 'Could not load queued notification' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+  if (!queue) {
+    return new Response(JSON.stringify({ error: 'Notification is not queued or was already claimed' }), {
+      status: 409,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+
+  const { data: claimedRows, error: claimError } = await supabase
+    .from('push_dispatch_queue')
+    .update({ status: 'processing' })
+    .eq('id', queueId)
+    .eq('status', 'queued')
+    .select('id');
+  if (claimError) {
+    console.error('[push-send] Could not claim queued notification:', claimError);
+    return new Response(JSON.stringify({ error: 'Could not claim queued notification' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+  if (!Array.isArray(claimedRows) || claimedRows.length !== 1) {
+    return new Response(JSON.stringify({ error: 'Notification was already claimed' }), {
+      status: 409,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+
   let query = supabase
     .from('push_subscriptions')
     .select('id,endpoint,p256dh,auth')
-    .eq('active', true);
-  if (empId) query = query.eq('emp_id', empId);
+    .eq('active', true)
+    .eq('client_type', 'mobile_pwa');
+  if (queue.emp_id) query = query.eq('emp_id', queue.emp_id);
 
   const { data: subscriptions, error } = await query;
   if (error) {
@@ -79,11 +139,13 @@ serve(async (req) => {
     });
   }
 
+  const notificationUrl = typeof queue.url === 'string' &&
+    queue.url.startsWith('/') && !queue.url.startsWith('//') ? queue.url : '/';
   const message = JSON.stringify({
-    title: payload.title || 'HRBTC',
-    body: payload.body || 'มีการแจ้งเตือนใหม่',
-    tag: payload.tag || 'hrbtc-notification',
-    data: { url: payload.url || '/' },
+    title: queue.title || 'HRBTC',
+    body: queue.body || 'มีการแจ้งเตือนใหม่',
+    tag: queue.tag || 'hrbtc-notification',
+    data: { url: notificationUrl },
   });
 
   let sent = 0;
@@ -104,7 +166,7 @@ serve(async (req) => {
       failed++;
       const statusCode = sendError?.statusCode;
       console.error('[push-send] Delivery failed:', {
-        queueId: payload.queueId,
+        queueId,
         subscriptionId: subscription.id,
         statusCode,
       });
@@ -124,25 +186,24 @@ serve(async (req) => {
   }
 
   const queueStatus = sent === 0 ? 'failed' : failed > 0 ? 'partial' : 'sent';
-  if (typeof payload.queueId === 'number') {
-    const { error: queueUpdateError } = await supabase
-      .from('push_dispatch_queue')
-      .update({
-        status: queueStatus,
-        attempts: attempted,
-        sent_at: sent > 0 ? new Date().toISOString() : null,
-      })
-      .eq('id', payload.queueId);
-    if (queueUpdateError) {
-      console.error('[push-send] Could not update queue status:', {
-        queueId: payload.queueId,
-        error: queueUpdateError.message,
-      });
-      return new Response(JSON.stringify({ error: 'Could not update push queue status' }), {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
+  const { error: queueUpdateError } = await supabase
+    .from('push_dispatch_queue')
+    .update({
+      status: queueStatus,
+      attempts: attempted,
+      sent_at: sent > 0 ? new Date().toISOString() : null,
+    })
+    .eq('id', queueId)
+    .eq('status', 'processing');
+  if (queueUpdateError) {
+    console.error('[push-send] Could not update queue status:', {
+      queueId,
+      error: queueUpdateError.message,
+    });
+    return new Response(JSON.stringify({ error: 'Could not update push queue status' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
   }
 
   return new Response(JSON.stringify({

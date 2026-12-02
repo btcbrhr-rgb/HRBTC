@@ -13611,43 +13611,26 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
             }
 
             async function getMobilePwaPushSubscriptionRecords() {
-                if (!currentEmployeeId) throw new Error('No employee is signed in for this Push subscription lookup');
-                const sb = await ensureSupabaseClient(
-                    window.HRBT_CONFIG.getSupabaseUrl(),
-                    window.HRBT_CONFIG.getSupabaseKey()
-                );
-                const { data, error } = await sb.from('push_subscriptions')
-                    .select('endpoint, active, client_type')
-                    .ilike('emp_id', currentEmployeeId);
-                if (error) throw error;
-                return Array.isArray(data) ? data : [];
+                const result = await postAction('mobilePushSubscriptions', { operation: 'list' }, { skipPerf: true });
+                if (!result || result.status !== 'success') {
+                    throw new Error(result && result.message || 'อ่านสถานะ Push จากฐานข้อมูลไม่สำเร็จ');
+                }
+                return Array.isArray(result.data) ? result.data : [];
             }
 
             async function persistMobilePwaPushSubscription(subscription) {
-                if (!currentEmployeeId) throw new Error('No employee is signed in for this Push subscription');
                 const subscriptionData = subscription.toJSON();
-                const sb = await ensureSupabaseClient(
-                    window.HRBT_CONFIG.getSupabaseUrl(),
-                    window.HRBT_CONFIG.getSupabaseKey()
-                );
-                const { data, error } = await sb.from('push_subscriptions').upsert({
-                    emp_id: currentEmployeeId,
+                const result = await postAction('mobilePushSubscriptions', {
+                    operation: 'upsert',
                     endpoint: subscription.endpoint,
                     p256dh: subscriptionData.keys.p256dh,
                     auth: subscriptionData.keys.auth,
-                    user_agent: navigator.userAgent,
-                    client_type: 'mobile_pwa',
-                    active: true,
-                    updated_at: new Date().toISOString()
-                }, { onConflict: 'endpoint' })
-                    .select('emp_id, active, client_type')
-                    .single();
-                if (error) throw error;
-                if (!data || data.active !== true || data.client_type !== 'mobile_pwa' ||
-                    String(data.emp_id || '').trim().toUpperCase() !== String(currentEmployeeId).trim().toUpperCase()) {
-                    throw new Error('Supabase did not confirm an active mobile_pwa subscription for this employee');
+                    userAgent: navigator.userAgent
+                }, { skipPerf: true });
+                if (!result || result.status !== 'success' || !result.data) {
+                    throw new Error(result && result.message || 'บันทึก Push subscription ไม่สำเร็จ');
                 }
-                return data;
+                return result.data;
             }
 
             async function refreshPushSubscriptionUI() {
@@ -13875,15 +13858,13 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                     if (subscription) {
                         await subscription.unsubscribe();
-                        const sb = await ensureSupabaseClient(
-                            window.HRBT_CONFIG.getSupabaseUrl(),
-                            window.HRBT_CONFIG.getSupabaseKey()
-                        );
-                        const { error } = await sb.from('push_subscriptions')
-                            .delete()
-                            .eq('emp_id', currentEmployeeId)
-                            .eq('endpoint', subscription.endpoint);
-                        if (error) throw error;
+                        const result = await postAction('mobilePushSubscriptions', {
+                            operation: 'deactivate',
+                            endpoint: subscription.endpoint
+                        }, { skipPerf: true });
+                        if (!result || result.status !== 'success') {
+                            throw new Error(result && result.message || 'ปิด Push ในฐานข้อมูลไม่สำเร็จ');
+                        }
                         const remainingRecords = await getMobilePwaPushSubscriptionRecords();
                         if (remainingRecords.some(record =>
                             record.endpoint === subscription.endpoint && record.active === true
@@ -33191,10 +33172,6 @@ ${slip.textSample}
                     document.getElementById('vapid-generate-button')?.focus();
                 }
 
-                function isSystemAdminEmployeeId(employeeId) {
-                    return String(employeeId || '').trim().toLowerCase() === 'admin';
-                }
-
                 async function testPushNotificationToSubscribedEmployees() {
                     const button = document.getElementById('push-test-button');
                     const status = document.getElementById('push-test-status');
@@ -33208,10 +33185,6 @@ ${slip.textSample}
                         showToast('กรุณาบันทึก VAPID Public Key ก่อนทดสอบ', 'warning');
                         return;
                     }
-                    if (typeof supabaseClient === 'undefined' || !supabaseClient || typeof supabaseClient.from !== 'function') {
-                        showToast('เชื่อมต่อ Supabase ไม่สำเร็จ กรุณาลองใหม่', 'error');
-                        return;
-                    }
 
                     const originalButtonContent = button ? button.innerHTML : '';
                     if (button) {
@@ -33220,58 +33193,58 @@ ${slip.textSample}
                     }
                     if (status) status.textContent = 'กำลังค้นหาพนักงานที่สมัครรับ Push…';
                     try {
-                        const { data: subscriptions, error: subscriptionError } = await supabaseClient
-                            .from('push_subscriptions')
-                            .select('emp_id')
-                            .eq('active', true)
-                            .eq('client_type', 'mobile_pwa');
-                        if (subscriptionError) throw subscriptionError;
-                        const recipientIds = Array.from(new Set(
-                            (subscriptions || [])
-                                .map(subscription => String(subscription.emp_id || '').trim())
-                                .filter(empId => empId && !isSystemAdminEmployeeId(empId))
-                        ));
-                        if (!recipientIds.length) {
+                        const auth = { adminId: currentEmployeeId };
+                        const preview = await postAction('adminPushDispatch', {
+                            ...auth,
+                            operation: 'preview'
+                        }, { skipPerf: true });
+                        if (!preview || preview.status !== 'success') {
+                            throw new Error(preview && preview.message || 'ค้นหาผู้รับ Push ไม่สำเร็จ');
+                        }
+                        const recipientCount = Number(preview.recipientCount) || 0;
+                        if (!recipientCount) {
                             const message = 'ไม่พบพนักงานที่เปิดรับ Push จากแอป HRBTC บนมือถือ (ไม่นับบัญชี System Admin)';
                             if (status) status.textContent = message;
                             showToast(message, 'warning');
                             return;
                         }
 
-                        if (!window.confirm(`ยืนยันส่งข้อความทดสอบไปยังพนักงานที่เปิดรับ Push จากแอป HRBTC บนมือถือ จำนวน ${recipientIds.length} คนหรือไม่? ยกเว้นเฉพาะบัญชี System Admin (emp_id=admin); พนักงานที่มีสิทธิ Admin รวมเป็นผู้รับ`)) {
+                        if (!window.confirm(`ยืนยันส่งข้อความทดสอบไปยังพนักงานที่เปิดรับ Push จากแอป HRBTC บนมือถือ จำนวน ${recipientCount} คนหรือไม่? ยกเว้นเฉพาะบัญชี System Admin (emp_id=admin); พนักงานที่มีสิทธิ Admin รวมเป็นผู้รับ`)) {
                             if (status) status.textContent = 'ยกเลิกการส่งทดสอบ';
                             return;
                         }
 
-                        const queuedRows = recipientIds.map((empId, index) => ({
-                            emp_id: empId,
-                            title: 'ทดสอบการแจ้งเตือน HRBTC',
-                            body: 'นี่คือข้อความทดสอบการแจ้งเตือนจาก HRBTC',
-                            url: '/employee.html',
-                            tag: 'hrbtc-push-test-' + Date.now() + '-' + index
-                        }));
-                        const { data: queuedPush, error: queueError } = await supabaseClient
-                            .from('push_dispatch_queue')
-                            .insert(queuedRows)
-                            .select('id');
-                        if (queueError) throw queueError;
-                        if (!Array.isArray(queuedPush) || queuedPush.length !== recipientIds.length) {
+                        const queued = await postAction('adminPushDispatch', {
+                            ...auth,
+                            operation: 'enqueue'
+                        }, { skipPerf: true });
+                        if (!queued || queued.status !== 'success') {
+                            throw new Error(queued && queued.message || 'เพิ่มคิวทดสอบ Push ไม่สำเร็จ');
+                        }
+                        const queueIds = Array.isArray(queued.queueIds) ? queued.queueIds : [];
+                        if (!queueIds.length) {
+                            const message = 'ไม่พบอุปกรณ์ที่เปิดรับ Push แล้ว กรุณาตรวจสอบสถานะการสมัครใหม่';
+                            if (status) status.textContent = message;
+                            showToast(message, 'warning');
+                            return;
+                        }
+                        if (queueIds.length !== Number(queued.recipientCount)) {
                             throw new Error('จำนวนรายการในคิว Push ไม่ตรงกับจำนวนพนักงานที่สมัครรับแจ้งเตือน');
                         }
 
-                        const queueIds = queuedPush.map(row => row.id);
-                        let finalQueueRows = queuedPush;
+                        let finalQueueRows = queueIds.map(id => ({ id: id, status: 'queued' }));
                         for (let poll = 0; poll < 8; poll++) {
                             await new Promise(resolve => setTimeout(resolve, 750));
-                            const { data: latestQueueRows, error: statusError } = await supabaseClient
-                                .from('push_dispatch_queue')
-                                .select('id,status')
-                                .in('id', queueIds);
-                            if (statusError) {
-                                console.error('[PWA Push] Could not verify delivery status:', statusError);
+                            const latest = await postAction('adminPushDispatch', {
+                                ...auth,
+                                operation: 'status',
+                                queueIds: queueIds
+                            }, { skipPerf: true });
+                            if (!latest || latest.status !== 'success') {
+                                console.error('[PWA Push] Could not verify delivery status:', latest);
                                 break;
                             }
-                            if (Array.isArray(latestQueueRows)) finalQueueRows = latestQueueRows;
+                            if (Array.isArray(latest.data)) finalQueueRows = latest.data;
                             const allProcessed = finalQueueRows.length === queueIds.length &&
                                 finalQueueRows.every(row => ['sent', 'partial', 'failed'].includes(row.status));
                             if (allProcessed) break;
