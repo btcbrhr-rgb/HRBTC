@@ -12793,15 +12793,17 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 };
             }
 
-            async function promptPinBeforeAutoLogin(empId) {
+            async function promptPinBeforeAutoLogin(empId, sessionMessage = '') {
                 // 🚀 Instant Feedback: เด้ง Modal PIN ทันทีในเสี้ยววินาทีแรก ไม่ต้องรอ Network Roundtrip ป้องกันค้างหน้าล็อกอิน
                 const pinInput = document.getElementById('pin-login-emp-id');
                 const pinEmpDisplay = document.getElementById('pin-login-emp-display');
                 const pinField = document.getElementById('pin-login-input');
+                const pinFeedback = document.getElementById('pin-login-feedback');
 
                 if (pinInput) pinInput.value = empId;
                 if (pinEmpDisplay) pinEmpDisplay.textContent = `รหัสพนักงาน: ${empId}`;
                 if (pinField) pinField.value = '';
+                if (pinFeedback) pinFeedback.textContent = sessionMessage;
 
                 // แสดง Modal PIN ทันทีเพื่อล็อกหน้าจอความปลอดภัย
                 showModal('pin-login-modal');
@@ -12840,7 +12842,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 if (!(response && response.status === 'success')) {
                     closeModal('pin-login-modal');
                     showLoginContainer();
-                    showToast('ไม่สามารถโหลดข้อมูลพนักงานเพื่อยืนยัน PIN ได้', 'error');
+                    showToast(sessionMessage
+                        ? 'ตรวจสอบเซสชันไม่สำเร็จ: ' + sessionMessage
+                        : 'ไม่สามารถโหลดข้อมูลพนักงานเพื่อยืนยัน PIN ได้', 'error');
                     return false;
                 }
 
@@ -13051,17 +13055,42 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                 if (savedLoginStatus === "true" && savedEmpId) {
                     sessionToken = sessionStorage.getItem('hrbtc_session_token') || '';
-                    const sessionCheck = sessionToken
-                        ? await postAction('validateSession', {}, { skipPerf: true })
-                        : null;
-                    if (!sessionCheck || sessionCheck.status !== 'success' ||
-                        String(sessionCheck.empId || '').toUpperCase() !== String(savedEmpId).toUpperCase()) {
+                    let sessionCheck = null;
+                    let sessionValidationError = null;
+                    if (sessionToken) {
+                        try {
+                            sessionCheck = await postAction('validateSession', {}, { skipPerf: true });
+                        } catch (error) {
+                            sessionValidationError = error;
+                        }
+                    }
+                    const sessionEmployeeMatches = sessionCheck && sessionCheck.status === 'success' &&
+                        String(sessionCheck.empId || '').toUpperCase() === String(savedEmpId).toUpperCase();
+                    if (!sessionEmployeeMatches) {
+                        const sessionMessage = sessionValidationError
+                            ? 'เชื่อมต่อเซิร์ฟเวอร์เพื่อตรวจสอบ session ไม่สำเร็จ: ' +
+                                String(sessionValidationError.message || sessionValidationError)
+                            : !sessionToken
+                                ? 'ไม่พบ session token ในแท็บนี้'
+                                : !sessionCheck
+                                    ? 'เซิร์ฟเวอร์ไม่ส่งผลตรวจสอบ session กลับมา'
+                                    : sessionCheck.status !== 'success'
+                                    ? String(sessionCheck.message || sessionCheck.code || 'เซิร์ฟเวอร์ปฏิเสธ session')
+                                    : 'รหัสพนักงานใน session ไม่ตรงกับบัญชีที่บันทึกไว้';
+                        console.warn('[Auth] Session restore rejected', {
+                            status: sessionCheck && sessionCheck.status,
+                            code: sessionCheck && sessionCheck.code,
+                            message: sessionCheck && sessionCheck.message,
+                            employeeMatches: Boolean(sessionCheck && sessionCheck.status === 'success' &&
+                                String(sessionCheck.empId || '').toUpperCase() === String(savedEmpId).toUpperCase()),
+                            requestError: sessionValidationError && String(sessionValidationError.message || sessionValidationError)
+                        });
                         sessionToken = '';
                         sessionStorage.removeItem('hrbtc_session_token');
                         sessionStorage.removeItem('is_logged_in');
                         sessionStorage.removeItem('pin_verified_' + savedEmpId);
                         isLoggedIn = false;
-                        await promptPinBeforeAutoLogin(savedEmpId);
+                        await promptPinBeforeAutoLogin(savedEmpId, sessionMessage);
                         return;
                     }
 
@@ -13537,7 +13566,18 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 // โหลดข้อมูลแจ้งเตือนและประกาศ
                 try { if (typeof displayMonthlyReminders === 'function') displayMonthlyReminders(); } catch(e) {}
                 try { if (typeof displayAnnouncements === 'function') displayAnnouncements(); } catch(e) {}
-                try { if (typeof refreshPushSubscriptionUI === 'function') refreshPushSubscriptionUI(); } catch(e) {}
+                if (typeof refreshPushSubscriptionUI === 'function') {
+                    refreshPushSubscriptionUI().catch(error => {
+                        console.error('[PWA Push] Subscription status refresh failed:', error);
+                        const state = document.getElementById('push-subscription-state');
+                        const help = document.getElementById('push-subscription-help');
+                        if (state) {
+                            state.textContent = 'ตรวจสอบไม่สำเร็จ';
+                            state.className = 'rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-800';
+                        }
+                        if (help) help.textContent = 'ตรวจสอบสถานะ Push ไม่สำเร็จ: ' + String(error && error.message || error);
+                    });
+                }
             }
 
             function closeNotificationCenter() {
@@ -13559,6 +13599,19 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 return String(settings.pushVapidPublicKey || '').trim();
             }
 
+            async function getMobilePwaPushSubscriptionRecords() {
+                if (!currentEmployeeId) throw new Error('No employee is signed in for this Push subscription lookup');
+                const sb = await ensureSupabaseClient(
+                    window.HRBT_CONFIG.getSupabaseUrl(),
+                    window.HRBT_CONFIG.getSupabaseKey()
+                );
+                const { data, error } = await sb.from('push_subscriptions')
+                    .select('endpoint, active, client_type')
+                    .ilike('emp_id', currentEmployeeId);
+                if (error) throw error;
+                return Array.isArray(data) ? data : [];
+            }
+
             async function persistMobilePwaPushSubscription(subscription) {
                 if (!currentEmployeeId) throw new Error('No employee is signed in for this Push subscription');
                 const subscriptionData = subscription.toJSON();
@@ -13566,7 +13619,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     window.HRBT_CONFIG.getSupabaseUrl(),
                     window.HRBT_CONFIG.getSupabaseKey()
                 );
-                const { error } = await sb.from('push_subscriptions').upsert({
+                const { data, error } = await sb.from('push_subscriptions').upsert({
                     emp_id: currentEmployeeId,
                     endpoint: subscription.endpoint,
                     p256dh: subscriptionData.keys.p256dh,
@@ -13575,14 +13628,38 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     client_type: 'mobile_pwa',
                     active: true,
                     updated_at: new Date().toISOString()
-                }, { onConflict: 'endpoint' });
+                }, { onConflict: 'endpoint' })
+                    .select('emp_id, active, client_type')
+                    .single();
                 if (error) throw error;
+                if (!data || data.active !== true || data.client_type !== 'mobile_pwa' ||
+                    String(data.emp_id || '').trim().toUpperCase() !== String(currentEmployeeId).trim().toUpperCase()) {
+                    throw new Error('Supabase did not confirm an active mobile_pwa subscription for this employee');
+                }
+                return data;
             }
 
             async function refreshPushSubscriptionUI() {
                 const subscriptionSection = document.getElementById('push-subscription-section');
                 if (!isMobilePwaApp()) {
-                    if (subscriptionSection) subscriptionSection.classList.add('hidden');
+                    if (subscriptionSection && (isMobileDevice() || isStandaloneMode())) {
+                        subscriptionSection.classList.remove('hidden');
+                        const button = document.getElementById('push-subscription-button');
+                        const state = document.getElementById('push-subscription-state');
+                        const help = document.getElementById('push-subscription-help');
+                        if (button) button.classList.add('hidden');
+                        if (state) {
+                            state.textContent = isStandaloneMode() ? 'ตรวจสอบโหมดแอปไม่ได้' : 'เปิดจากแอปที่ติดตั้ง';
+                            state.className = 'rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800';
+                        }
+                        if (help) {
+                            help.textContent = isStandaloneMode()
+                                ? 'ระบบยังยืนยันไม่ได้ว่าเป็นแอปมือถือที่ติดตั้งไว้ กรุณาเปิด HRBTC จากไอคอนแอปบนมือถือ'
+                                : 'Push สมัครได้จากแอป HRBTC ที่ติดตั้งบนมือถือเท่านั้น กรุณาเปิดจากไอคอนแอป';
+                        }
+                    } else if (subscriptionSection) {
+                        subscriptionSection.classList.add('hidden');
+                    }
                     return;
                 }
                 if (subscriptionSection) subscriptionSection.classList.remove('hidden');
@@ -13596,36 +13673,65 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     }
                 ].filter(control => control.button && control.label);
                 if (!controls.length) return;
+                controls.forEach(control => {
+                    if (control.button) control.button.disabled = true;
+                    if (control.state) control.state.textContent = 'กำลังตรวจสอบฐานข้อมูล';
+                    if (control.help) control.help.textContent = 'กำลังตรวจสอบสถานะ Push ของบัญชีนี้ใน Supabase';
+                });
+
+                let databaseRecords;
+                try {
+                    databaseRecords = await getMobilePwaPushSubscriptionRecords();
+                } catch (error) {
+                    console.error('[PWA Push] Could not load subscription records from Supabase:', error);
+                    controls.forEach(control => {
+                        if (control.button) control.button.disabled = true;
+                        if (control.state) {
+                            control.state.textContent = 'ตรวจฐานข้อมูลไม่สำเร็จ';
+                            control.state.className = 'rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-800';
+                        }
+                        if (control.help) {
+                            control.help.textContent = 'ตรวจ Supabase ไม่สำเร็จ จึงยังยืนยันสถานะ Push ไม่ได้: ' +
+                                String(error && error.message || error);
+                        }
+                    });
+                    return;
+                }
+
+                const activeDatabaseRecords = databaseRecords.filter(record =>
+                    record.active === true && record.client_type === 'mobile_pwa'
+                );
                 if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
                     controls.forEach(control => {
                         control.button.classList.add('hidden');
-                        if (control.help) control.help.textContent = 'เบราว์เซอร์หรืออุปกรณ์นี้ยังไม่รองรับการแจ้งเตือนแบบ Push';
+                        if (control.help) {
+                            control.help.textContent = 'อุปกรณ์นี้ไม่รองรับ Push; Supabase มี subscription มือถือที่ active ' +
+                                activeDatabaseRecords.length + ' รายการ';
+                        }
                         if (control.state) {
-                            control.state.textContent = 'ไม่รองรับ';
+                            control.state.textContent = 'อุปกรณ์ไม่รองรับ';
                             control.state.className = 'rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600';
                         }
                     });
                     return;
                 }
-                const vapidKey = getPushVapidPublicKey();
-                if (!vapidKey) {
-                    controls.forEach(control => {
-                        control.button.disabled = true;
-                        control.label.textContent = 'เปิด';
-                        if (control.help) control.help.textContent = 'ระบบยังไม่ได้ตั้งค่า VAPID Public Key ผู้ดูแลระบบต้องตั้งค่าก่อนจึงจะเปิดรับ Push ได้';
-                        if (control.state) {
-                            control.state.textContent = 'ตั้งค่าไม่ครบ';
-                            control.state.className = 'rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800';
-                        }
-                    });
-                    return;
-                }
-                controls.forEach(control => {
-                    control.button.disabled = false;
-                    control.button.classList.remove('hidden');
-                });
+
                 const registration = await navigator.serviceWorker.ready;
                 const subscription = await registration.pushManager.getSubscription();
+                let subscriptionRecord = subscription
+                    ? databaseRecords.find(record => record.endpoint === subscription.endpoint &&
+                        record.active === true && record.client_type === 'mobile_pwa')
+                    : null;
+                let persistenceError = null;
+                if (subscription && !subscriptionRecord) {
+                    try {
+                        subscriptionRecord = await persistMobilePwaPushSubscription(subscription);
+                    } catch (error) {
+                        persistenceError = error;
+                        console.error('[PWA Push] Existing device subscription could not be confirmed in Supabase:', error);
+                    }
+                }
+                const vapidKey = getPushVapidPublicKey();
                 controls.forEach(control => {
                     control.label.textContent = subscription ? 'ปิด' : 'เปิด';
                     control.button.setAttribute('aria-pressed', subscription ? 'true' : 'false');
@@ -13634,20 +13740,38 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         : 'เปิด Push ของแอปนี้บนมือถือ');
                     if (control.state) {
                         control.state.textContent = subscription
-                            ? 'เปิดอยู่'
-                            : Notification.permission === 'denied' ? 'ต้องอนุญาต' : 'ปิดอยู่';
+                            ? persistenceError ? 'ซิงก์ฐานข้อมูลไม่สำเร็จ' : 'เปิดและยืนยันในฐานข้อมูลแล้ว'
+                            : !vapidKey ? 'ยังไม่ได้ตั้งค่า VAPID'
+                                : Notification.permission === 'denied' ? 'ต้องอนุญาต'
+                                    : activeDatabaseRecords.length
+                                        ? 'ฐานข้อมูลมี ' + activeDatabaseRecords.length + ' อุปกรณ์'
+                                        : 'ยังไม่มีรายการในฐานข้อมูล';
                         control.state.className = subscription
-                            ? 'rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800'
-                            : Notification.permission === 'denied'
+                            ? persistenceError
+                                ? 'rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-800'
+                                : 'rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800'
+                            : !vapidKey || Notification.permission === 'denied'
                                 ? 'rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800'
+                                : activeDatabaseRecords.length
+                                    ? 'rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-800'
                                 : 'rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600';
                     }
+                    control.button.disabled = !subscription && !vapidKey;
+                    if (!control.button.disabled) control.button.classList.remove('hidden');
                     if (control.help) {
                         control.help.textContent = subscription
-                            ? 'แอป HRBTC บนมือถือเครื่องนี้รับ Push อยู่'
-                            : Notification.permission === 'denied'
-                                ? 'สิทธิ์แจ้งเตือนถูกปฏิเสธ โปรดเปิดสิทธิ์ของ HRBTC ในการตั้งค่าเครื่องแล้วกลับมาเปิดแอป'
-                                : 'แตะเปิดเพื่อสมัครรับ Push ในแอป HRBTC บนมือถือเครื่องนี้';
+                            ? persistenceError
+                                ? 'อุปกรณ์มี Push subscription แต่บันทึก/ยืนยันใน Supabase ไม่สำเร็จ: ' +
+                                    String(persistenceError.message || persistenceError)
+                                : subscriptionRecord
+                                    ? 'Supabase ยืนยันว่าอุปกรณ์นี้เปิด Push และมีรายการ active แล้ว'
+                                    : 'ตรวจสอบรายการ Push ใน Supabase ไม่สำเร็จ'
+                            : !vapidKey
+                                ? 'ยังสมัครเครื่องนี้ไม่ได้ เพราะผู้ดูแลระบบยังไม่ได้ตั้งค่า VAPID Public Key'
+                                : Notification.permission === 'denied'
+                                    ? 'สิทธิ์แจ้งเตือนถูกปฏิเสธ โปรดเปิดสิทธิ์ของ HRBTC ในการตั้งค่าเครื่องแล้วกลับมาเปิดแอป'
+                                    : 'เครื่องนี้ยังไม่มี Push subscription; Supabase พบ active ' +
+                                        activeDatabaseRecords.length + ' รายการของบัญชีนี้';
                     }
                 });
             }
@@ -13664,20 +13788,28 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
 
                 try {
+                    const databaseRecords = await getMobilePwaPushSubscriptionRecords();
                     const registration = await navigator.serviceWorker.ready;
                     const subscription = await registration.pushManager.getSubscription();
                     if (subscription) {
-                        await persistMobilePwaPushSubscription(subscription);
+                        const databaseRecord = databaseRecords.find(record =>
+                            record.endpoint === subscription.endpoint &&
+                            record.active === true &&
+                            record.client_type === 'mobile_pwa'
+                        );
+                        if (!databaseRecord) await persistMobilePwaPushSubscription(subscription);
                         return;
                     }
                     if (!promptWhenNotSubscribed) return;
 
                     const modal = document.getElementById('push-optin-modal');
+                    const title = document.getElementById('push-optin-title');
                     const description = document.getElementById('push-optin-description');
                     const enableButton = document.getElementById('push-optin-enable-button');
                     if (!modal || !description || !enableButton) return;
 
                     if (modal.parentElement !== document.body) document.body.appendChild(modal);
+                    if (title) title.textContent = 'เปิดรับการแจ้งเตือน HRBTC';
                     if (Notification.permission === 'denied') {
                         description.textContent = 'การแจ้งเตือนถูกปฏิเสธไว้ โปรดเปิดสิทธิ์แจ้งเตือนของ HRBTC ในการตั้งค่าเครื่อง แล้วกลับมาเปิดแอปอีกครั้ง';
                         enableButton.classList.add('hidden');
@@ -13688,6 +13820,19 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     modal.classList.remove('hidden');
                 } catch (error) {
                     console.error('[PWA Push] Could not check subscription after login:', error);
+                    const modal = document.getElementById('push-optin-modal');
+                    const title = document.getElementById('push-optin-title');
+                    const description = document.getElementById('push-optin-description');
+                    const enableButton = document.getElementById('push-optin-enable-button');
+                    if (modal && description) {
+                        if (modal.parentElement !== document.body) document.body.appendChild(modal);
+                        if (title) title.textContent = 'ตรวจสอบสถานะ Push ไม่สำเร็จ';
+                        description.textContent = 'อ่านหรือบันทึกสถานะ Push ใน Supabase ไม่สำเร็จ: ' +
+                            String(error && error.message || error) +
+                            ' กรุณาปิดหน้าต่างแล้วเปิดศูนย์แจ้งเตือนเพื่อลองตรวจสอบอีกครั้ง';
+                        if (enableButton) enableButton.classList.add('hidden');
+                        modal.classList.remove('hidden');
+                    }
                 }
             }
 
@@ -13720,10 +13865,17 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                             window.HRBT_CONFIG.getSupabaseUrl(),
                             window.HRBT_CONFIG.getSupabaseKey()
                         );
-                        await sb.from('push_subscriptions')
+                        const { error } = await sb.from('push_subscriptions')
                             .delete()
                             .eq('emp_id', currentEmployeeId)
                             .eq('endpoint', subscription.endpoint);
+                        if (error) throw error;
+                        const remainingRecords = await getMobilePwaPushSubscriptionRecords();
+                        if (remainingRecords.some(record =>
+                            record.endpoint === subscription.endpoint && record.active === true
+                        )) {
+                            throw new Error('Supabase still reports this device subscription as active');
+                        }
                         showToast('ปิดการแจ้งเตือนบนอุปกรณ์แล้ว', 'success');
                         await refreshPushSubscriptionUI();
                         return;
@@ -13751,7 +13903,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     await refreshPushSubscriptionUI();
                 } catch (error) {
                     console.error('[PWA Push] subscription failed:', error);
-                    showToast('ตั้งค่าการแจ้งเตือนไม่สำเร็จ', 'error');
+                    showToast('ตั้งค่าการแจ้งเตือนไม่สำเร็จ: ' + String(error && error.message || error), 'error');
                 }
             }
 
