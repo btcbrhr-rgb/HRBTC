@@ -53,6 +53,8 @@
     <script>
         (function () {
             var deferredInstallPrompt = null;
+            var installDismissKey = 'hrbtc_pwa_install_dismiss_until';
+            var installDismissDays = 30;
             var requestedMode = new URLSearchParams(window.location.search).get('mode');
             if (requestedMode === 'admin' || requestedMode === 'employee') {
                 sessionStorage.setItem('hrbtc_app_mode', requestedMode);
@@ -69,6 +71,9 @@
 
             window.addEventListener('appinstalled', function () {
                 deferredInstallPrompt = null;
+                try {
+                    localStorage.setItem(installDismissKey, String(Date.now() + (365 * 24 * 60 * 60 * 1000)));
+                } catch (e) {}
                 updateInstallButton(false);
             });
 
@@ -82,15 +87,38 @@
                 return /iphone|ipad|ipod/i.test(ua);
             }
 
+            function isInstallPromptDismissed() {
+                try {
+                    var until = Number(localStorage.getItem(installDismissKey) || '0');
+                    return until > Date.now();
+                } catch (e) {
+                    return false;
+                }
+            }
+
+            function dismissInstallPrompt() {
+                var wrap = document.getElementById('pwa-install-wrap');
+                if (wrap) {
+                    wrap.classList.add('hidden');
+                }
+                try {
+                    var until = Date.now() + (installDismissDays * 24 * 60 * 60 * 1000);
+                    localStorage.setItem(installDismissKey, String(until));
+                } catch (e) {}
+            }
+
             function updateInstallButton(show) {
                 var button = document.getElementById('pwa-install-button');
+                var wrap = document.getElementById('pwa-install-wrap');
                 var label = document.getElementById('pwa-install-label');
-                if (!button) return;
-                if (isStandaloneMode() || !show) {
+                if (!button || !wrap) return;
+                if (isStandaloneMode() || !show || isInstallPromptDismissed()) {
+                    wrap.classList.add('hidden');
                     button.classList.add('hidden');
                     button.classList.remove('flex');
                     return;
                 }
+                wrap.classList.remove('hidden');
                 button.classList.remove('hidden');
                 button.classList.add('flex');
                 if (label) {
@@ -102,7 +130,12 @@
 
             document.addEventListener('DOMContentLoaded', function () {
                 var button = document.getElementById('pwa-install-button');
+                var closeButton = document.getElementById('pwa-install-close');
                 if (!button) return;
+
+                if (closeButton) {
+                    closeButton.addEventListener('click', dismissInstallPrompt);
+                }
 
                 if (isAppleMobile() && !isStandaloneMode()) {
                     updateInstallButton(true);
@@ -111,9 +144,15 @@
                 button.addEventListener('click', function () {
                     if (deferredInstallPrompt) {
                         deferredInstallPrompt.prompt();
-                        deferredInstallPrompt.userChoice.finally(function () {
+                        deferredInstallPrompt.userChoice.then(function (choice) {
+                            if (choice.outcome === 'dismissed') {
+                                dismissInstallPrompt();
+                            }
+                        }).finally(function () {
                             deferredInstallPrompt = null;
-                            updateInstallButton(false);
+                            if (isInstallPromptDismissed() || isStandaloneMode()) {
+                                updateInstallButton(false);
+                            }
                         });
                         return;
                     }
@@ -2307,16 +2346,26 @@
                     <i class="fa-solid fa-arrow-right text-xs"></i>
                 </button>
 
-                <button type="button" id="pwa-install-button"
-                    class="hidden w-full min-h-11 text-blue-700 font-semibold py-3 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 transition-colors items-center justify-center gap-2"
-                    aria-label="ติดตั้ง HRBTC บนอุปกรณ์">
-                    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 3v12"></path>
-                        <path d="m7 10 5 5 5-5"></path>
-                        <path d="M5 21h14"></path>
-                    </svg>
-                    <span id="pwa-install-label">ติดตั้งแอปบนอุปกรณ์</span>
-                </button>
+                <div id="pwa-install-wrap" class="hidden relative w-full">
+                    <button type="button" id="pwa-install-button"
+                        class="hidden w-full min-h-11 text-blue-700 font-semibold py-3 pr-12 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 transition-colors items-center justify-center gap-2"
+                        aria-label="ติดตั้ง HRBTC บนอุปกรณ์">
+                        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 3v12"></path>
+                            <path d="m7 10 5 5 5-5"></path>
+                            <path d="M5 21h14"></path>
+                        </svg>
+                        <span id="pwa-install-label">ติดตั้งแอปบนอุปกรณ์</span>
+                    </button>
+                    <button type="button" id="pwa-install-close"
+                        class="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 text-slate-500 hover:text-slate-800 flex items-center justify-center"
+                        aria-label="ปิดคำแนะนำติดตั้งแอป">
+                        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M18 6 6 18"></path>
+                            <path d="m6 6 12 12"></path>
+                        </svg>
+                    </button>
+                </div>
 
 
             </form>
