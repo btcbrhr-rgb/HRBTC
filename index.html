@@ -2289,19 +2289,24 @@
                             </p>
                             <p id="notification-cycle-range" class="mt-2 text-sm font-semibold text-slate-900">...</p>
                         </div>
-                        <div class="rounded-2xl border border-blue-100 bg-blue-50 p-4">
-                            <p class="text-sm font-semibold text-slate-900">รับการแจ้งเตือนบนมือถือ</p>
-                            <p id="push-subscription-help" class="mt-1 text-xs leading-5 text-slate-600">
-                                การติดตั้งแอปจะไม่ขอสิทธิ์แจ้งเตือนให้อัตโนมัติ แตะปุ่มด้านล่างเพื่อให้เบราว์เซอร์ถามสิทธิ์
-                            </p>
+                        <div class="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                            <div class="flex min-w-0 items-center gap-2">
+                                <i class="fa-solid fa-bell shrink-0 text-sm text-slate-500" aria-hidden="true"></i>
+                                <div class="min-w-0">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <p class="text-xs font-semibold text-slate-800">การแจ้งเตือน</p>
+                                        <span id="push-subscription-state" role="status" aria-live="polite"
+                                            class="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">กำลังตรวจสอบ</span>
+                                    </div>
+                                    <p id="push-subscription-help" class="mt-0.5 text-[10px] leading-4 text-slate-500">
+                                        สถานะการรับแจ้งเตือนของเบราว์เซอร์นี้
+                                    </p>
+                                </div>
+                            </div>
                             <button type="button" id="push-subscription-button" onclick="togglePushSubscription()"
-                                class="mt-3 w-full min-h-11 rounded-xl border border-blue-200 bg-white px-4 py-3 text-sm font-semibold text-blue-700 hover:bg-blue-100 transition-colors flex items-center justify-center gap-2"
-                                aria-label="เปิดหรือปิดการแจ้งเตือนบนอุปกรณ์" aria-describedby="push-subscription-help">
-                                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
-                                    <path d="M10 21h4"></path>
-                                </svg>
-                                <span id="push-subscription-label">เปิดการแจ้งเตือนบนอุปกรณ์</span>
+                                class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                                aria-label="เปิดหรือปิดการแจ้งเตือนบนอุปกรณ์นี้" aria-describedby="push-subscription-help" aria-pressed="false">
+                                <span id="push-subscription-label">เปิด</span>
                             </button>
                         </div>
                         <div>
@@ -13384,6 +13389,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 } catch(e) {}
 
                 // 🧹 ล้างข้อมูลในหน่วยความจำ
+                updateAppIconBadge(0);
                 isLoggedIn = false;
                 isAdminMode = false;
                 timeRecordsList = [];
@@ -13558,7 +13564,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     {
                         button: document.getElementById('push-subscription-button'),
                         label: document.getElementById('push-subscription-label'),
-                        help: document.getElementById('push-subscription-help')
+                        help: document.getElementById('push-subscription-help'),
+                        state: document.getElementById('push-subscription-state')
                     },
                     {
                         button: document.getElementById('admin-push-subscription-button'),
@@ -13572,6 +13579,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     controls.forEach(control => {
                         control.button.classList.add('hidden');
                         if (control.help) control.help.textContent = 'เบราว์เซอร์หรืออุปกรณ์นี้ยังไม่รองรับการแจ้งเตือนแบบ Push';
+                        if (control.state) {
+                            control.state.textContent = 'ไม่รองรับ';
+                            control.state.className = 'rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600';
+                        }
                     });
                     return;
                 }
@@ -13579,8 +13590,12 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 if (!vapidKey) {
                     controls.forEach(control => {
                         control.button.disabled = true;
-                        control.label.textContent = 'ยังเปิดการแจ้งเตือนไม่ได้';
+                        control.label.textContent = control.browserLabel ? 'ยังเปิดไม่ได้' : 'เปิด';
                         if (control.help) control.help.textContent = 'ระบบยังไม่ได้ตั้งค่า VAPID Public Key ผู้ดูแลระบบต้องตั้งค่าก่อนจึงจะเปิดรับ Push ได้';
+                        if (control.state) {
+                            control.state.textContent = 'ตั้งค่าไม่ครบ';
+                            control.state.className = 'rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800';
+                        }
                     });
                     return;
                 }
@@ -13592,15 +13607,30 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 const subscription = await registration.pushManager.getSubscription();
                 controls.forEach(control => {
                     control.label.textContent = subscription
-                        ? (control.browserLabel ? 'ปิดการแจ้งเตือนบนเบราว์เซอร์นี้' : 'ปิดการแจ้งเตือนบนอุปกรณ์')
-                        : (control.browserLabel ? 'เปิดการแจ้งเตือนบนเบราว์เซอร์นี้' : 'เปิดการแจ้งเตือนบนอุปกรณ์');
+                        ? (control.browserLabel ? 'ปิดการแจ้งเตือนบนเบราว์เซอร์นี้' : 'ปิด')
+                        : (control.browserLabel ? 'เปิดการแจ้งเตือนบนเบราว์เซอร์นี้' : 'เปิด');
                     control.button.setAttribute('aria-pressed', subscription ? 'true' : 'false');
+                    control.button.setAttribute('aria-label', subscription
+                        ? 'ปิดการแจ้งเตือนบนเบราว์เซอร์นี้'
+                        : 'เปิดการแจ้งเตือนบนเบราว์เซอร์นี้');
+                    if (control.state) {
+                        control.state.textContent = subscription
+                            ? 'เปิดอยู่'
+                            : Notification.permission === 'denied' ? 'ต้องอนุญาต' : 'ปิดอยู่';
+                        control.state.className = subscription
+                            ? 'rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800'
+                            : Notification.permission === 'denied'
+                                ? 'rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800'
+                                : 'rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600';
+                    }
                     if (control.help) {
                         control.help.textContent = subscription
-                            ? 'เบราว์เซอร์นี้เปิดรับการแจ้งเตือนแล้ว แตะปุ่มเพื่อปิด'
+                            ? 'เบราว์เซอร์นี้รับแจ้งเตือนอยู่'
                             : Notification.permission === 'denied'
                                 ? 'การแจ้งเตือนถูกปฏิเสธไว้ โปรดอนุญาต HRBTC ในการตั้งค่าเว็บไซต์ของเบราว์เซอร์'
-                                : 'กดปุ่มเพื่อสมัครรับ Push บนเว็บเบราว์เซอร์นี้ แล้วอนุญาตเมื่อเบราว์เซอร์ถาม ไม่ต้องติดตั้งแอป';
+                                : control.browserLabel
+                                    ? 'กดปุ่มเพื่อเปิดรับการแจ้งเตือนบนเบราว์เซอร์นี้'
+                                    : 'แตะเปิดเพื่อสมัครรับแจ้งเตือน';
                     }
                 });
             }
@@ -14737,6 +14767,88 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
             }
             
+            const notificationReadStateMemory = Object.create(null);
+
+            function getNotificationReadState() {
+                const employeeId = String(currentEmployeeId || '').trim();
+                if (!employeeId) return {};
+                try {
+                    const stored = localStorage.getItem('hrbtc_notification_reads_' + employeeId);
+                    if (!stored) return notificationReadStateMemory[employeeId] || {};
+                    const parsed = JSON.parse(stored);
+                    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                        notificationReadStateMemory[employeeId] = parsed;
+                        return parsed;
+                    }
+                    console.error('[Notifications] Saved read state has an invalid format');
+                } catch (error) {
+                    console.warn('[Notifications] Could not load saved read state:', error);
+                }
+                return notificationReadStateMemory[employeeId] || {};
+            }
+
+            function saveNotificationReadState(readState) {
+                const employeeId = String(currentEmployeeId || '').trim();
+                if (!employeeId) return;
+                notificationReadStateMemory[employeeId] = readState;
+                try {
+                    localStorage.setItem('hrbtc_notification_reads_' + employeeId, JSON.stringify(readState));
+                } catch (error) {
+                    console.error('[Notifications] Could not save read state:', error);
+                }
+            }
+
+            function getNotificationFingerprint(reminder) {
+                const source = String(reminder.title || '') + '|' +
+                    String(reminder.description || '') + '|' +
+                    String(reminder.fingerprintSource || '');
+                let hash = 2166136261;
+                for (let i = 0; i < source.length; i++) {
+                    hash ^= source.charCodeAt(i);
+                    hash = Math.imul(hash, 16777619);
+                }
+                return (hash >>> 0).toString(36);
+            }
+
+            function markNotificationRead(notificationKey) {
+                const employeeId = String(currentEmployeeId || '').trim();
+                const fingerprint = window.__notificationReminderFingerprints &&
+                    window.__notificationReminderFingerprints[notificationKey];
+                if (!employeeId || !notificationKey || !fingerprint) return;
+                const readState = getNotificationReadState();
+                readState[notificationKey] = fingerprint;
+                saveNotificationReadState(readState);
+            }
+
+            async function updateAppIconBadge(unreadCount) {
+                if (!isPWAApp || typeof navigator.setAppBadge !== 'function') return;
+                try {
+                    if (unreadCount > 0) {
+                        await navigator.setAppBadge(unreadCount);
+                    } else if (typeof navigator.clearAppBadge === 'function') {
+                        await navigator.clearAppBadge();
+                    } else {
+                        await navigator.setAppBadge(0);
+                    }
+                } catch (error) {
+                    console.warn('[Notifications] Could not update app icon badge:', error);
+                }
+            }
+
+            function openNotificationTarget(targetPage, notificationKey) {
+                const allowedPages = ['home', 'attendance', 'leave', 'advance', 'payslip', 'announcements'];
+                if (!allowedPages.includes(targetPage)) {
+                    console.error('[Notifications] Unsupported notification target:', targetPage);
+                    return;
+                }
+                if (notificationKey) {
+                    markNotificationRead(notificationKey);
+                    displayMonthlyReminders();
+                }
+                closeNotificationCenter();
+                navigateTo(targetPage);
+            }
+
             function displayAnnouncements() {
                 const panelContainer = document.getElementById('notification-announcements');
                 const pageContainer = document.getElementById('page-announcements-list');
@@ -14765,14 +14877,23 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     }
                     container.innerHTML = '';
                     list.slice(0, 6).forEach(item => {
-                        const div = document.createElement('div');
-                        div.className = 'bg-slate-50 rounded-2xl p-4 border border-slate-200';
+                        const isNotificationCard = container === panelContainer;
+                        const div = document.createElement(isNotificationCard ? 'button' : 'div');
+                        div.className = isNotificationCard
+                            ? 'w-full min-h-11 bg-slate-50 rounded-2xl p-4 border border-slate-200 text-left transition-colors hover:bg-blue-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 touch-manipulation'
+                            : 'bg-slate-50 rounded-2xl p-4 border border-slate-200';
+                        if (isNotificationCard) {
+                            div.type = 'button';
+                            div.setAttribute('aria-label', 'อ่านประกาศ: ' + String(item.title || ''));
+                            div.addEventListener('click', () => openNotificationTarget('announcements', 'new-announcements'));
+                        }
                         div.innerHTML = `
             <div class="flex items-center justify-between gap-3">
-              <p class="flex items-center gap-2 text-sm font-semibold text-slate-800"><i class="fa-solid fa-bell text-blue-500"></i>${escapeHtml(item.title)}</p>
+              <p class="flex items-center gap-2 text-sm font-semibold text-slate-800"><i class="fa-solid fa-bell text-blue-500" aria-hidden="true"></i>${escapeHtml(item.title)}</p>
               <span class="text-[10px] text-slate-500">${formatThaiDate(item.date)}</span>
             </div>
             <p class="text-xs text-slate-600 mt-2 whitespace-pre-line">${escapeHtml(item.message)}</p>
+            ${isNotificationCard ? '<span class="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-blue-700">อ่านประกาศ <i class="fa-solid fa-arrow-right text-[9px]" aria-hidden="true"></i></span>' : ''}
           `;
                         container.appendChild(div);
                     });
@@ -14832,14 +14953,18 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 const cycleStats = window.__currentCycleStats || {};
 
                 // 6. ประกาศใหม่ (จาก in-memory cache)
+                let newAnnouncements = [];
                 let newAnnouncementsCount = 0;
                 try {
                     const ann = getStoredAnnouncements();
-                    newAnnouncementsCount = ann.filter(a => {
+                    newAnnouncements = ann.filter(a => {
                         const d = (a.date || a["วันที่โพสต์"] || a.postDate || a.posted_at || "").toString().trim();
                         return d && d >= sevenDaysAgoStr;
-                    }).length;
-                } catch(e) { /* ignore */ }
+                    });
+                    newAnnouncementsCount = newAnnouncements.length;
+                } catch (error) {
+                    console.warn('[Notifications] Could not check recent announcements:', error);
+                }
 
                 // === Build reminder list ตามลำดับความสำคัญ ===
                 const reminders = [];
@@ -14851,7 +14976,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         description: `คุณมีคำขอแก้ไขเวลา ${pendingCorrections.length} รายการที่รอผู้บริหารอนุมัติในรอบบัญชีนี้`,
                         icon: 'fa-clock-rotate-left',
                         color: 'bg-amber-50 text-amber-700',
-                        badge: pendingCorrections.length
+                        badge: pendingCorrections.length,
+                        readKey: 'pending-corrections',
+                        fingerprintSource: JSON.stringify(pendingCorrections),
+                        actionPage: 'attendance'
                     });
                 }
 
@@ -14862,7 +14990,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         description: `มีใบลา ${pendingLeaves.length} รายการ (รวม ${totalDays} วัน) กำลังรออนุมัติ — สถานะ: ${pendingLeaves[0]["สถานะ"]}`,
                         icon: 'fa-plane-departure',
                         color: 'bg-brand-sky text-brand-deep',
-                        badge: pendingLeaves.length
+                        badge: pendingLeaves.length,
+                        readKey: 'pending-leaves',
+                        fingerprintSource: JSON.stringify(pendingLeaves),
+                        actionPage: 'leave'
                     });
                 }
 
@@ -14873,7 +15004,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         description: `${pendingAdvance.length} รายการ เป็นเงิน ${totalAmt.toLocaleString('th-TH')} บาท กำลังรอตรวจสอบ`,
                         icon: 'fa-hand-holding-dollar',
                         color: 'bg-orange-50 text-orange-700',
-                        badge: pendingAdvance.length
+                        badge: pendingAdvance.length,
+                        readKey: 'pending-advances',
+                        fingerprintSource: JSON.stringify(pendingAdvance),
+                        actionPage: 'advance'
                     });
                 }
 
@@ -14906,7 +15040,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         description: `คุณขาดงาน ${cycleStats.absentDaysCount} วัน ในรอบบัญชีปัจจุบัน — กรุณาตรวจสอบและยื่นคำขอแก้ไขเวลาหากมีหลักฐาน`,
                         icon: 'fa-user-xmark',
                         color: 'bg-rose-50 text-rose-700',
-                        badge: cycleStats.absentDaysCount
+                        badge: cycleStats.absentDaysCount,
+                        readKey: 'absent-days',
+                        fingerprintSource: String(currentCycle.start) + '|' + String(cycleStats.absentDaysCount),
+                        actionPage: 'attendance'
                     });
                 }
 
@@ -14919,7 +15056,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         description: `มาสายสะสม ${lateText} ในรอบบัญชีนี้ (${cycleStats.workDaysCount - cycleStats.workOnTimeCount} วันจาก ${cycleStats.workDaysCount} วันทำงาน)`,
                         icon: 'fa-stopwatch',
                         color: 'bg-amber-50 text-amber-700',
-                        badge: cycleStats.totalLateMin
+                        badge: cycleStats.totalLateMin,
+                        readKey: 'late-attendance',
+                        fingerprintSource: String(currentCycle.start) + '|' + String(cycleStats.totalLateMin),
+                        actionPage: 'attendance'
                     });
                 }
 
@@ -14929,7 +15069,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         description: `ทำ OT สะสม ${cycleStats.totalOtHours.toFixed(1)} ชั่วโมง ในรอบบัญชีนี้`,
                         icon: 'fa-business-time',
                         color: 'bg-emerald-50 text-emerald-700',
-                        badge: cycleStats.totalOtHours.toFixed(1)
+                        badge: cycleStats.totalOtHours.toFixed(1),
+                        actionPage: 'attendance'
                     });
                 }
 
@@ -14944,7 +15085,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                             title: 'วันลาคงเหลือ',
                             description: `คงเหลือ: ${leaveSummary.join(' • ')}`,
                             icon: 'fa-calendar-check',
-                            color: 'bg-brand-sky text-brand-deep'
+                            color: 'bg-brand-sky text-brand-deep',
+                            actionPage: 'leave'
                         });
                     }
                 }
@@ -14956,7 +15098,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         description: `มีสลิปเงินเดือน ${newPayslips.length} ฉบับเข้าใหม่ใน 7 วันที่ผ่านมา`,
                         icon: 'fa-file-invoice-dollar',
                         color: 'bg-emerald-50 text-emerald-700',
-                        badge: newPayslips.length
+                        badge: newPayslips.length,
+                        readKey: 'new-payslips',
+                        fingerprintSource: JSON.stringify(newPayslips),
+                        actionPage: 'payslip'
                     });
                 }
 
@@ -14966,7 +15111,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         description: `มีประกาศใหม่ ${newAnnouncementsCount} ฉบับใน 7 วันที่ผ่านมา — เปิดศูนย์ข่าวสารเพื่ออ่าน`,
                         icon: 'fa-bullhorn',
                         color: 'bg-blue-50 text-blue-700',
-                        badge: newAnnouncementsCount
+                        badge: newAnnouncementsCount,
+                        readKey: 'new-announcements',
+                        fingerprintSource: JSON.stringify(newAnnouncements),
+                        actionPage: 'announcements'
                     });
                 }
 
@@ -14985,61 +15133,78 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     title: 'สิ้นสุดรอบบัญชี',
                     description: `รอบบัญชีปัจจุบันสิ้นสุดวันที่ ${formatThaiDate(currentCycle.end)} (${daysLeft} วันเหลือ)`,
                     icon: 'fa-calendar-days',
-                    color: 'bg-blue-50 text-blue-700'
+                    color: 'bg-blue-50 text-blue-700',
+                    actionPage: 'home'
                 });
 
                 // === Render ===
-                const html = reminders.map(r => `
-          <div class="rounded-2xl border border-slate-200 p-4 bg-white shadow-sm">
-            <div class="flex items-start gap-3">
-              <div class="w-10 h-10 rounded-2xl ${r.color} flex items-center justify-center text-lg relative">
-                <i class="fa-solid ${r.icon}"></i>
-                ${r.badge ? `<span class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-rose-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">${r.badge}</span>` : ''}
-              </div>
-              <div class="flex-1">
-                <p class="text-xs text-slate-500 uppercase tracking-[0.18em] font-semibold">${r.title}</p>
-                <p class="text-sm font-semibold text-slate-800 mt-1 leading-snug">${r.description}</p>
-              </div>
-            </div>
-          </div>
-        `).join('');
+                const renderReminderCard = (reminder, compact) => {
+                    const title = escapeHtml(reminder.title);
+                    const description = escapeHtml(reminder.description);
+                    const badge = reminder.badge
+                        ? `<span class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-rose-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">${escapeHtml(reminder.badge)}</span>`
+                        : '';
+                    const cardClass = compact
+                        ? 'rounded-xl border border-slate-200 p-3 bg-slate-50'
+                        : 'rounded-2xl border border-slate-200 p-4 bg-white shadow-sm';
+                    const unreadClass = reminder.isUnread ? ' ring-1 ring-blue-200' : '';
+                    const content = `
+                        <div class="flex items-start gap-3">
+                            <div class="${compact ? 'w-8 h-8 rounded-xl' : 'w-10 h-10 rounded-2xl'} ${reminder.color} flex shrink-0 items-center justify-center text-lg relative">
+                                <i class="fa-solid ${reminder.icon}" aria-hidden="true"></i>${badge}
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <p class="text-xs text-slate-500 uppercase tracking-[0.12em] font-semibold">${title}${reminder.isUnread ? '<span class="ml-1 rounded-full bg-blue-100 px-1.5 py-0.5 text-[9px] text-blue-700 normal-case tracking-normal">ยังไม่เปิด</span>' : ''}</p>
+                                <p class="text-sm font-semibold text-slate-800 mt-1 leading-snug">${description}</p>
+                            </div>
+                        </div>`;
+                    if (!reminder.actionPage) return `<div class="${cardClass}">${content}</div>`;
+                    return `<button type="button" class="w-full min-h-11 ${cardClass}${unreadClass} text-left transition-colors hover:border-blue-200 hover:bg-blue-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 touch-manipulation" onclick="openNotificationTarget('${reminder.actionPage}', '${reminder.readKey || ''}')" aria-label="${title}: ${description}${reminder.isUnread ? ' ยังไม่เปิด' : ''} แตะเพื่อดูรายละเอียด">
+                        ${content}
+                        <span class="mt-2 flex items-center justify-end gap-1 text-[10px] font-semibold text-blue-700">ดูรายละเอียด <i class="fa-solid fa-chevron-right text-[9px]" aria-hidden="true"></i></span>
+                    </button>`;
+                };
+
+                const readState = getNotificationReadState();
+                const reminderFingerprints = {};
+                const hasEmployee = Boolean(String(currentEmployeeId || '').trim());
+                const unreadReminders = reminders.filter(reminder => {
+                    if (!reminder.readKey || !hasEmployee) return false;
+                    const fingerprint = getNotificationFingerprint(reminder);
+                    reminderFingerprints[reminder.readKey] = fingerprint;
+                    reminder.isUnread = readState[reminder.readKey] !== fingerprint;
+                    return reminder.isUnread;
+                });
+                window.__notificationReminderFingerprints = reminderFingerprints;
+                const html = reminders.map(reminder => renderReminderCard(reminder, false)).join('');
                 if (container) {
                     container.innerHTML = html;
                 }
                 if (notificationContainer) {
-                    notificationContainer.innerHTML = reminders.map(r => `
-          <div class="rounded-2xl border border-slate-200 p-4 bg-slate-50">
-            <div class="flex items-center gap-2 text-slate-700 font-semibold text-xs mb-2">
-              <i class="fa-solid ${r.icon}"></i> ${r.title}
-              ${r.badge ? `<span class="ml-auto bg-rose-500 text-white text-[10px] px-1.5 py-0.5 rounded-full">${r.badge}</span>` : ''}
-            </div>
-            <p class="text-xs text-slate-600">${r.description}</p>
-          </div>
-        `).join('');
+                    notificationContainer.innerHTML = reminders.map(reminder => renderReminderCard(reminder, true)).join('');
                 }
                 if (announcementPageContainer) {
                     announcementPageContainer.innerHTML = html;
                 }
 
-                // Update header bell notification badge count dynamically
-                let alertCount = 0;
-                alertCount += pendingCorrections.length;
-                alertCount += pendingLeaves.length;
-                alertCount += pendingAdvance.length;
-                if (cycleStats.absentDaysCount > 0) alertCount += cycleStats.absentDaysCount;
-                alertCount += newPayslips.length;
-                alertCount += newAnnouncementsCount;
-
+                const alertCount = unreadReminders.length;
                 const bellBadge = document.getElementById("bell-badge");
                 if (bellBadge) {
+                    const bellButton = bellBadge.closest('button');
                     if (alertCount > 0) {
-                        bellBadge.textContent = alertCount;
+                        bellBadge.textContent = alertCount > 99 ? '99+' : String(alertCount);
                         bellBadge.classList.remove("hidden");
                     } else {
                         bellBadge.classList.add("hidden");
                         bellBadge.textContent = "";
                     }
+                    if (bellButton) {
+                        bellButton.setAttribute('aria-label', alertCount > 0
+                            ? `การแจ้งเตือน มีรายการที่ยังไม่เปิด ${alertCount} รายการ`
+                            : 'การแจ้งเตือน');
+                    }
                 }
+                updateAppIconBadge(alertCount);
             }
 
             function getDaysUntil(dateString) {
