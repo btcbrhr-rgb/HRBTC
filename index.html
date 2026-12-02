@@ -33250,6 +33250,7 @@ ${slip.textSample}
                         const monitorQueue = async () => {
                             try {
                                 const pollDelays = [1000, 2000, 4000, 8000, 15000];
+                                let lastQueueRows = [];
                                 for (const delay of pollDelays) {
                                     await new Promise(resolve => setTimeout(resolve, delay));
                                     const latest = await postAction('adminPushDispatch', {
@@ -33268,6 +33269,7 @@ ${slip.textSample}
                                         id: id,
                                         status: statusById.get(String(id)) || 'queued'
                                     }));
+                                    lastQueueRows = finalQueueRows;
                                     const allProcessed = finalQueueRows.every(row =>
                                         ['sent', 'partial', 'failed'].includes(row.status)
                                     );
@@ -33293,7 +33295,13 @@ ${slip.textSample}
                                             : 'รับคำขอแล้ว กำลังรอเริ่มส่งให้ ' + queuedCount + ' คน';
                                     }
                                 }
-                                if (status) status.textContent = 'ระบบรับคำขอแล้ว แต่ยังยืนยันผลส่งไม่ได้ในขณะนี้ โปรดตรวจมือถือผู้รับก่อนทดสอบซ้ำ';
+                                const notStartedCount = lastQueueRows.filter(row => row.status === 'queued').length;
+                                const stillSendingCount = lastQueueRows.filter(row => row.status === 'processing').length;
+                                if (status) {
+                                    status.textContent = notStartedCount === queueIds.length
+                                        ? 'ระบบยังไม่ได้เริ่มส่งแจ้งเตือนไปยัง ' + notStartedCount + ' คน จึงยังไม่มีมือถือได้รับการแจ้งเตือนจากรายการนี้'
+                                        : 'ระบบเริ่มส่งแจ้งเตือนแล้ว ' + stillSendingCount + ' คน แต่ยังไม่ได้รับผลยืนยัน';
+                                }
                             } catch (error) {
                                 console.error('[PWA Push] Could not monitor delivery status:', error);
                                 if (status) status.textContent = 'ระบบรับคำขอแล้ว แต่ตรวจสอบผลไม่ได้ในขณะนี้ โปรดตรวจมือถือผู้รับก่อนทดสอบซ้ำ';
