@@ -8939,11 +8939,11 @@
                                         </div>
                                     </div>
                                     <div class="flex flex-col gap-2 border-t border-cyan-100 pt-3 sm:flex-row sm:items-center">
-                                        <button type="button" id="push-test-button" onclick="testPushNotificationToCurrentAccount()"
+                                        <button type="button" id="push-test-button" onclick="testPushNotificationToSubscribedEmployees()"
                                             class="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2">
-                                            <i class="fa-solid fa-paper-plane" aria-hidden="true"></i> ทดสอบส่งแจ้งเตือน
+                                            <i class="fa-solid fa-paper-plane" aria-hidden="true"></i> ทดสอบส่งถึงพนักงานที่เปิดรับแจ้งเตือน
                                         </button>
-                                        <p id="push-test-status" role="status" aria-live="polite" class="text-[10px] leading-relaxed text-slate-500">ส่งเฉพาะอุปกรณ์ที่สมัคร Push ด้วยบัญชีที่ล็อกอินนี้ ไม่ส่งถึงพนักงานทั้งหมด</p>
+                                        <p id="push-test-status" role="status" aria-live="polite" class="text-[10px] leading-relaxed text-slate-500">ส่งข้อความทดสอบถึงพนักงานที่สมัคร Push แล้ว ไม่ส่งกลับไปยังบัญชี Admin ที่กดปุ่ม</p>
                                     </div>
                                 </div>
                             </div>
@@ -32507,11 +32507,11 @@ ${slip.textSample}
                 },
                 'web-push': {
                     title: 'Web Push Notification',
-                    intro: 'สร้างหรือบันทึก VAPID key pair และทดสอบการแจ้งเตือนบนอุปกรณ์ที่สมัคร Push ด้วยบัญชีนี้',
+                    intro: 'ตั้งค่า VAPID และทดสอบส่งข้อความไปยังพนักงานที่สมัครรับ Push แล้ว',
                     steps: [
                         'กด “สร้าง VAPID Key Pair” หรือวาง Public Key ที่ได้จากคู่กุญแจเดิม แล้วบันทึกการตั้งค่าระบบ',
                         'นำ Private Key จากคู่เดียวกันไปตั้งเป็น VAPID_PRIVATE_KEY ใน Supabase Edge Function Secrets; ตั้ง VAPID_SUBJECT และ SUPABASE_SERVICE_ROLE_KEY ตามค่าที่ระบบ/องค์กรกำหนด โดยห้ามบันทึก Private Key ในระบบ HR',
-                        'ในหน้า Admin ให้กดปุ่มสมัครรับแจ้งเตือนในการ์ด Web Push นี้; ในบัญชีพนักงานให้เปิดศูนย์แจ้งเตือนแล้วกดปุ่มสมัคร จากนั้นอนุญาตในเบราว์เซอร์ที่ต้องการใช้'
+                        'พนักงานสมัครรับ Push จากเว็บหรือ PWA ด้วยปุ่มในศูนย์แจ้งเตือน; Admin กดปุ่มทดสอบเพื่อส่งไปยังพนักงานทุกคนที่สมัครแล้ว โดยไม่ส่งกลับไปยังบัญชี Admin ที่กดปุ่ม'
                     ],
                     sources: [
                         'สร้างคู่กุญแจได้จากปุ่ม “สร้าง VAPID Key Pair” ในการ์ดนี้',
@@ -32520,9 +32520,9 @@ ${slip.textSample}
                     ],
                     notes: [
                         'Public Key ต้องจับคู่กับ Private Key เดียวกัน; Public Key เป็นข้อมูลสาธารณะ แต่ถูกซ่อนไว้ในฟอร์มเพื่อความเป็นระเบียบ',
-                        'ปุ่มทดสอบส่งเฉพาะบัญชีที่ล็อกอินและมี Push subscription ที่ active; การเข้าคิวไม่ได้ยืนยันว่าปลายทางรับการแจ้งเตือนแล้ว'
+                        'ปุ่มทดสอบส่งถึงพนักงานทุกคนที่มี Push subscription แบบ active; ระบบถามยืนยันพร้อมจำนวนผู้รับก่อนเพิ่มคิว; การเพิ่มคิวไม่ใช่หลักฐานยืนยันว่าอุปกรณ์ได้รับการแจ้งเตือนแล้ว'
                     ],
-                    saveHint: 'บันทึก Public Key ด้วยปุ่ม “บันทึกการตั้งค่า” ด้านบน; ใช้ปุ่มทดสอบในตัวการ์ด'
+                    saveHint: 'บันทึก Public Key ด้วยปุ่ม “บันทึกการตั้งค่า” ด้านบน; ใช้ปุ่มทดสอบในตัวการ์ดเพื่อส่งถึงพนักงานที่สมัคร Push แล้ว'
                 },
                 'keep-alive': {
                     title: 'Keep-Alive',
@@ -32846,7 +32846,7 @@ ${slip.textSample}
                     document.getElementById('vapid-generate-button')?.focus();
                 }
 
-                async function testPushNotificationToCurrentAccount() {
+                async function testPushNotificationToSubscribedEmployees() {
                     const button = document.getElementById('push-test-button');
                     const status = document.getElementById('push-test-status');
                     const publicKeyInput = document.getElementById('setting-pushVapidPublicKey');
@@ -32869,38 +32869,49 @@ ${slip.textSample}
                         button.disabled = true;
                         button.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> กำลังส่งคำขอ…';
                     }
-                    if (status) status.textContent = 'กำลังตรวจสอบการสมัคร Push ของบัญชีนี้…';
+                    if (status) status.textContent = 'กำลังค้นหาพนักงานที่สมัครรับ Push…';
                     try {
-                        const { count, error: subscriptionError } = await supabaseClient
+                        const { data: subscriptions, error: subscriptionError } = await supabaseClient
                             .from('push_subscriptions')
-                            .select('id', { count: 'exact', head: true })
-                            .eq('emp_id', String(currentEmployeeId))
+                            .select('emp_id')
                             .eq('active', true);
                         if (subscriptionError) throw subscriptionError;
-                        if (!count) {
-                            const message = 'บัญชีนี้ยังไม่มีอุปกรณ์สมัคร Push — ในเว็บนี้เปิด “การแจ้งเตือน” แล้วกด “เปิดการแจ้งเตือนบนอุปกรณ์” ด้วยบัญชีนี้ก่อนทดสอบ';
+                        const recipientIds = Array.from(new Set(
+                            (subscriptions || [])
+                                .map(subscription => String(subscription.emp_id || '').trim())
+                                .filter(empId => empId && empId !== String(currentEmployeeId))
+                        ));
+                        if (!recipientIds.length) {
+                            const message = 'ยังไม่มีพนักงานคนอื่นสมัครรับ Push — ให้พนักงานเปิดการแจ้งเตือนก่อนทดสอบ';
                             if (status) status.textContent = message;
                             showToast(message, 'warning');
                             return;
                         }
 
+                        if (!window.confirm(`ยืนยันส่งข้อความทดสอบไปยังพนักงานที่สมัครรับ Push จำนวน ${recipientIds.length} คนหรือไม่? บัญชี Admin ที่กดปุ่มจะไม่รวมในผู้รับ`)) {
+                            if (status) status.textContent = 'ยกเลิกการส่งทดสอบ';
+                            return;
+                        }
+
+                        const queuedRows = recipientIds.map((empId, index) => ({
+                            emp_id: empId,
+                            title: 'ทดสอบการแจ้งเตือน HRBTC',
+                            body: 'นี่คือข้อความทดสอบการแจ้งเตือนจาก HRBTC',
+                            url: '/employee.html',
+                            tag: 'hrbtc-push-test-' + Date.now() + '-' + index
+                        }));
                         const { data: queuedPush, error: queueError } = await supabaseClient
                             .from('push_dispatch_queue')
-                            .insert({
-                                emp_id: String(currentEmployeeId),
-                                title: 'ทดสอบการแจ้งเตือน HRBTC',
-                                body: 'หากเห็นข้อความนี้ แสดงว่าระบบ Push ส่งถึงอุปกรณ์ของบัญชีนี้แล้ว',
-                                url: '/employee.html',
-                                tag: 'hrbtc-push-test-' + Date.now()
-                            })
-                            .select('id')
-                            .single();
+                            .insert(queuedRows)
+                            .select('id');
                         if (queueError) throw queueError;
-                        if (!queuedPush || !queuedPush.id) throw new Error('ไม่พบรหัสรายการทดสอบในคิว Push');
+                        if (!Array.isArray(queuedPush) || queuedPush.length !== recipientIds.length) {
+                            throw new Error('จำนวนรายการในคิว Push ไม่ตรงกับจำนวนพนักงานที่สมัครรับแจ้งเตือน');
+                        }
 
-                        const message = 'เพิ่มคำขอทดสอบเข้าคิวแล้ว (Queue #' + queuedPush.id + ') ตรวจอุปกรณ์ที่สมัคร Push ของบัญชีนี้';
+                        const message = 'เพิ่มคำขอทดสอบเข้าคิวสำหรับพนักงาน ' + queuedPush.length + ' คนแล้ว';
                         if (status) status.textContent = message;
-                        showToast('ส่งคำขอทดสอบเข้าคิวแล้ว กรุณาตรวจมือถือ', 'success');
+                        showToast(message, 'success');
                     } catch (error) {
                         console.error('[PWA Push] Test notification request failed:', error);
                         const message = String(error && error.message ? error.message : 'เชื่อมต่อระบบ Push ไม่สำเร็จ');
