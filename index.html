@@ -2331,6 +2331,31 @@
             </div>
         </div>
 
+        <div id="push-optin-modal"
+            class="fixed inset-0 z-[var(--z-modal)] hidden bg-slate-950/60 backdrop-blur-sm p-4 flex items-center justify-center"
+            role="dialog" aria-modal="true" aria-labelledby="push-optin-title" aria-describedby="push-optin-description">
+            <section class="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+                <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-700">
+                    <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+                        <path d="M10 21h4"></path>
+                    </svg>
+                </div>
+                <h2 id="push-optin-title" class="text-center text-lg font-bold text-slate-900">เปิดรับการแจ้งเตือน HRBTC</h2>
+                <p id="push-optin-description" class="mt-2 text-center text-sm leading-6 text-slate-600">
+                    รับข่าวสารและการแจ้งเตือนสำคัญบนมือถือ แตะปุ่มด้านล่างเพื่ออนุญาตการแจ้งเตือน
+                </p>
+                <button type="button" id="push-optin-enable-button" onclick="togglePushSubscription()"
+                    class="mt-5 min-h-11 w-full rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-800">
+                    เปิดการแจ้งเตือน
+                </button>
+                <button type="button" onclick="closePushOptInPrompt()"
+                    class="mt-2 min-h-11 w-full rounded-xl px-4 py-2 text-sm font-semibold text-slate-500 hover:bg-slate-50">
+                    ไว้ภายหลัง
+                </button>
+            </section>
+        </div>
+
         <div id="pwa-install-prompt"
             class="fixed inset-0 z-[var(--z-modal)] hidden bg-slate-950/60 backdrop-blur-sm p-4 flex items-center justify-center"
             role="presentation">
@@ -2611,7 +2636,7 @@
                 </div>
                 <button id="btn-submit-pin-login" onclick="submitPinLogin()"
                     class="hidden btn-press w-full bg-gradient-to-r from-brand-deep to-brand-teal text-white font-semibold py-3.5 rounded-xl shadow-md shadow-brand-deep/20 hover:shadow-lg hover:from-brand-navy hover:to-brand-teal transition-all">เข้าใช้งาน</button>
-                <button onclick="logout()"
+                <button onclick="switchLoginAccount()"
                     class="w-full text-center text-xs text-slate-400 hover:text-slate-600 transition-all">ออกจากระบบ
                     / ลงชื่อเข้าใช้ด้วยรหัสใหม่</button>
             </div>
@@ -12809,6 +12834,36 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     return;
                 }
 
+                let rememberedPwaEmpId = "";
+                if (isPWAApp) {
+                    try {
+                        rememberedPwaEmpId = (localStorage.getItem("hrbtc_pwa_last_emp_id") || "").trim();
+                        const priorSessionEmpId = (sessionStorage.getItem("logged_in_emp_id") || "").trim();
+                        if (!rememberedPwaEmpId && priorSessionEmpId &&
+                            sessionStorage.getItem("pin_verified_" + priorSessionEmpId) === "true") {
+                            rememberedPwaEmpId = priorSessionEmpId;
+                            localStorage.setItem("hrbtc_pwa_last_emp_id", rememberedPwaEmpId);
+                        }
+                    } catch (storageError) {
+                        console.warn("[startup] Could not read or migrate remembered PWA employee ID:", storageError);
+                    }
+                }
+                const navigationEntry = performance.getEntriesByType
+                    ? performance.getEntriesByType("navigation")[0]
+                    : null;
+                const isPageReload = navigationEntry && navigationEntry.type === "reload";
+                if (rememberedPwaEmpId && !isPageReload) {
+                    isLoggedIn = false;
+                    sessionToken = "";
+                    sessionStorage.removeItem("hrbtc_session_token");
+                    sessionStorage.removeItem("is_logged_in");
+                    sessionStorage.removeItem("pin_verified_" + rememberedPwaEmpId);
+                    const loginEmpInput = document.getElementById("login-emp-id");
+                    if (loginEmpInput) loginEmpInput.value = rememberedPwaEmpId;
+                    await promptPinBeforeAutoLogin(rememberedPwaEmpId);
+                    return;
+                }
+
                 const savedEmpId = sessionStorage.getItem("logged_in_emp_id") || null;
                 const savedLoginStatus = sessionStorage.getItem("is_logged_in");
 
@@ -13117,6 +13172,15 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 });
             }
 
+            function switchLoginAccount() {
+                try {
+                    localStorage.removeItem("hrbtc_pwa_last_emp_id");
+                } catch (storageError) {
+                    console.warn("[switchLoginAccount] Could not clear remembered PWA employee ID:", storageError);
+                }
+                logout();
+            }
+
             function logout() {
                 // 🔐 ล้าง sessionStorage ทั้งหมด (pin_verified_* + is_logged_in)
                 if (currentEmployeeId) {
@@ -13336,8 +13400,42 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
             }
 
+            function closePushOptInPrompt() {
+                const modal = document.getElementById('push-optin-modal');
+                if (modal) modal.classList.add('hidden');
+            }
+
+            async function showPushOptInPromptAfterLogin() {
+                if (!isPWAApp || !isLoggedIn || !window.HRBT_CONFIG?.PUSH?.vapidPublicKey ||
+                    !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+                    return;
+                }
+
+                try {
+                    const registration = await navigator.serviceWorker.ready;
+                    const subscription = await registration.pushManager.getSubscription();
+                    if (subscription) return;
+
+                    const modal = document.getElementById('push-optin-modal');
+                    const description = document.getElementById('push-optin-description');
+                    const enableButton = document.getElementById('push-optin-enable-button');
+                    if (!modal || !description || !enableButton) return;
+
+                    if (Notification.permission === 'denied') {
+                        description.textContent = 'การแจ้งเตือนถูกปฏิเสธไว้ โปรดอนุญาต HRBTC ในการตั้งค่าเว็บไซต์ของเบราว์เซอร์ แล้วกลับมาเปิดแอปอีกครั้ง';
+                        enableButton.classList.add('hidden');
+                    } else {
+                        description.textContent = 'รับข่าวสารและการแจ้งเตือนสำคัญบนมือถือ แตะปุ่มด้านล่างเพื่ออนุญาตการแจ้งเตือน';
+                        enableButton.classList.remove('hidden');
+                    }
+                    modal.classList.remove('hidden');
+                } catch (error) {
+                    console.error('[PWA Push] Could not check subscription after login:', error);
+                }
+            }
+
             async function togglePushSubscription() {
-                if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+                if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
                     showToast('อุปกรณ์นี้ไม่รองรับ Web Push', 'warning');
                     return;
                 }
@@ -13349,6 +13447,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
 
                 try {
+                    const permissionRequest = Notification.permission === 'default'
+                        ? Notification.requestPermission()
+                        : Promise.resolve(Notification.permission);
                     const registration = await navigator.serviceWorker.ready;
                     let subscription = await registration.pushManager.getSubscription();
 
@@ -13367,8 +13468,14 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         return;
                     }
 
-                    const permission = await Notification.requestPermission();
+                    const permission = await permissionRequest;
                     if (permission !== 'granted') {
+                        if (permission === 'denied') {
+                            const description = document.getElementById('push-optin-description');
+                            const enableButton = document.getElementById('push-optin-enable-button');
+                            if (description) description.textContent = 'การแจ้งเตือนถูกปฏิเสธไว้ โปรดอนุญาต HRBTC ในการตั้งค่าเว็บไซต์ของเบราว์เซอร์ แล้วกลับมาเปิดแอปอีกครั้ง';
+                            if (enableButton) enableButton.classList.add('hidden');
+                        }
                         showToast('ไม่ได้รับอนุญาตให้แสดงการแจ้งเตือน', 'warning');
                         return;
                     }
@@ -13390,6 +13497,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         updated_at: new Date().toISOString()
                     }, { onConflict: 'endpoint' });
                     if (error) throw error;
+                    closePushOptInPrompt();
                     showToast('เปิดการแจ้งเตือนบนอุปกรณ์แล้ว', 'success');
                     await refreshPushSubscriptionUI();
                 } catch (error) {
@@ -13658,6 +13766,13 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     showLoginContainer();
                     return;
                 }
+                if (isPWAApp) {
+                    try {
+                        localStorage.setItem("hrbtc_pwa_last_emp_id", String(empId).trim().toUpperCase());
+                    } catch (storageError) {
+                        console.warn("[handleLoginSuccess] Could not remember PWA employee ID:", storageError);
+                    }
+                }
                 sessionToken = issuedSessionToken;
                 sessionStorage.setItem('hrbtc_session_token', sessionToken);
                 isLoggedIn = true;
@@ -13736,6 +13851,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         window.showPwaInstallPromptAfterLogin();
                     }
                 }, 900);
+                window.setTimeout(function () {
+                    showPushOptInPromptAfterLogin();
+                }, 1400);
             }
 
             // === ⚡ Pre-login Data: โหลดข้อมูลสาธารณะทันทีเมื่อเปิดเว็บ ===
