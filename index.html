@@ -33074,9 +33074,45 @@ ${slip.textSample}
                             throw new Error('จำนวนรายการในคิว Push ไม่ตรงกับจำนวนพนักงานที่สมัครรับแจ้งเตือน');
                         }
 
-                        const message = 'เพิ่มคำขอทดสอบเข้าคิวสำหรับพนักงาน ' + queuedPush.length + ' คนแล้ว';
+                        const queueIds = queuedPush.map(row => row.id);
+                        let finalQueueRows = queuedPush;
+                        for (let poll = 0; poll < 8; poll++) {
+                            await new Promise(resolve => setTimeout(resolve, 750));
+                            const { data: latestQueueRows, error: statusError } = await supabaseClient
+                                .from('push_dispatch_queue')
+                                .select('id,status')
+                                .in('id', queueIds);
+                            if (statusError) {
+                                console.error('[PWA Push] Could not verify delivery status:', statusError);
+                                break;
+                            }
+                            if (Array.isArray(latestQueueRows)) finalQueueRows = latestQueueRows;
+                            const allProcessed = finalQueueRows.length === queueIds.length &&
+                                finalQueueRows.every(row => ['sent', 'partial', 'failed'].includes(row.status));
+                            if (allProcessed) break;
+                        }
+
+                        const sentCount = finalQueueRows.filter(row => row.status === 'sent').length;
+                        const partialCount = finalQueueRows.filter(row => row.status === 'partial').length;
+                        const failedCount = finalQueueRows.filter(row => row.status === 'failed').length;
+                        const pendingCount = Math.max(0, queueIds.length - sentCount - partialCount - failedCount);
+                        let message;
+                        let toastType;
+                        if (sentCount === queueIds.length) {
+                            message = 'ระบบส่งคำขอ Push ผ่านบริการแจ้งเตือนแล้ว ' + sentCount + ' คน — โปรดตรวจสอบอุปกรณ์ปลายทาง';
+                            toastType = 'success';
+                        } else if (failedCount > 0 || partialCount > 0) {
+                            message = 'ผลทดสอบ Push: ส่งผ่านบริการได้ ' + (sentCount + partialCount) +
+                                ' คน, ล้มเหลวทุกอุปกรณ์ ' + failedCount + ' คน' +
+                                (partialCount ? ', มีอุปกรณ์บางเครื่องของ ' + partialCount + ' คนส่งไม่สำเร็จ' : '') +
+                                (pendingCount ? ', ยังรอผล ' + pendingCount + ' คน' : '');
+                            toastType = 'warning';
+                        } else {
+                            message = 'เพิ่มคิวทดสอบแล้ว แต่ยังไม่ได้รับผลยืนยันจาก Edge Function (' + pendingCount + ' คน)';
+                            toastType = 'info';
+                        }
                         if (status) status.textContent = message;
-                        showToast(message, 'success');
+                        showToast(message, toastType);
                     } catch (error) {
                         console.error('[PWA Push] Test notification request failed:', error);
                         const message = String(error && error.message ? error.message : 'เชื่อมต่อระบบ Push ไม่สำเร็จ');

@@ -25,11 +25,13 @@
 - Android ใช้ native install prompt เมื่อ browser รองรับ; iPhone/iPad แสดงคำแนะนำ Add to Home Screen เนื่องจาก Safari ไม่มี auto-install API
 - `/employee.html` และ `/admin.html` เป็น entrypoint แยกโหมด; การยืนยันสิทธิ์ Admin ยังคงตรวจใน frontend และต้องคง backend authorization เป็นหลัก
 - รัน `supabase_rebuild_all.sql` เพื่อเพิ่มตาราง `push_subscriptions` และคิวส่ง Push
-- Deploy Supabase Edge Function ใน `supabase/functions/push-send`
+- Source ของ Supabase Edge Function `push-send` อยู่ใน `supabase/functions/push-send` ภายในโฟลเดอร์นี้; ให้อัปโหลดโฟลเดอร์นี้ขึ้น GitHub ทั้งหมด แล้วเปิด Terminal ที่โฟลเดอร์นี้และ deploy ด้วย `supabase functions deploy push-send --project-ref uldeugqrkabplavusoci`
 - ตั้งค่า Edge Function secrets: `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `SUPABASE_SERVICE_ROLE_KEY`; ไม่ต้องตั้ง `VAPID_PUBLIC_KEY` เป็น Secret เพราะ Edge Function อ่านจาก `system_settings`
 - ตั้ง VAPID Public Key ใน Admin → ตั้งค่าระบบ → ฐานข้อมูล → Web Push Notification; ไม่ต้องแก้ `config.js`
+- กด “สร้าง VAPID Key Pair” ในหน้านี้เพื่อสร้างคีย์โดยไม่ใช้ Terminal; คัดลอก Private Key ไปยัง Supabase Secret `VAPID_PRIVATE_KEY` ทันที
 - ใช้ Public Key และ `VAPID_PRIVATE_KEY` จาก key pair เดียวกัน
 - ใส่เฉพาะ Public Key ในหน้าเว็บ; เก็บ VAPID Private Key และ Service Role Key ใน Supabase Edge Function Secrets เท่านั้น
+- ปุ่มทดสอบจะเพิ่มคิวเฉพาะพนักงานที่สมัครรับ Push แล้ว จากนั้นรอสถานะจาก Edge Function สูงสุด 6 วินาที; `sent` หมายถึง Push service รับคำขอแล้ว ไม่ได้รับประกันว่า OS จะแสดงป๊อปอัป ต้องตรวจอุปกรณ์ปลายทางด้วย
 - Push ต้องทดสอบบน HTTPS เท่านั้น; iPhone/iPad ต้องติดตั้ง PWA ใน Standalone mode ก่อนสมัครรับ Notification
 
 ## หลักการ Deploy
