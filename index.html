@@ -8816,6 +8816,32 @@
 
                     <!-- ═══ TAB: ฐานข้อมูล ═══ -->
                     <div class="settings-tab-content" data-tab="database">
+                        <div class="mb-4 rounded-2xl border border-cyan-200 bg-gradient-to-br from-cyan-50/70 via-white to-white overflow-hidden shadow-sm" data-search="web push vapid notification public key">
+                            <div class="px-4 py-3 bg-gradient-to-r from-cyan-50 to-transparent border-b border-cyan-100">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-cyan-600 to-teal-500 flex items-center justify-center shadow-sm">
+                                        <i class="fa-solid fa-bell text-white text-xs" aria-hidden="true"></i>
+                                    </div>
+                                    <div>
+                                        <p class="text-xs font-extrabold text-slate-800">Web Push Notification</p>
+                                        <p class="text-[10px] text-slate-500">ตั้งค่า VAPID Public Key สำหรับการแจ้งเตือนบนมือถือ</p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="p-4 space-y-2">
+                                <label for="setting-pushVapidPublicKey" class="block text-[10px] font-bold text-slate-600">VAPID Public Key</label>
+                                <input id="setting-pushVapidPublicKey" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+                                    aria-describedby="push-vapid-key-help push-vapid-key-error" oninput="validatePushVapidPublicKeyField(this)" onblur="validatePushVapidPublicKeyField(this)"
+                                    placeholder="วาง VAPID Public Key ที่นี่"
+                                    class="w-full bg-white border border-slate-200 text-slate-800 rounded-xl px-3 py-2.5 text-xs font-mono focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 focus:outline-none transition-all">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <p id="push-vapid-key-help" class="text-[10px] leading-relaxed text-slate-500">ใส่เฉพาะ Public Key แล้วกด “บันทึกการตั้งค่า” ด้านบน ใช้คู่เดียวกับ VAPID_PRIVATE_KEY ที่ตั้งใน Edge Function Secrets</p>
+                                    <span id="push-vapid-setting-status" role="status" aria-live="polite" class="text-[10px] font-bold text-slate-500">ยังไม่ได้ตั้งค่า</span>
+                                </div>
+                                <p id="push-vapid-key-error" role="alert" class="hidden text-[10px] font-semibold text-rose-600">รูปแบบคีย์ไม่ถูกต้อง กรุณาวาง VAPID Public Key แบบ Base64 URL-safe</p>
+                                <p class="text-[10px] leading-relaxed text-amber-700">ห้ามวาง Private Key ในช่องนี้ ให้เก็บ VAPID Private Key และ Service Role Key ไว้ใน Supabase Edge Function Secrets เท่านั้น</p>
+                            </div>
+                        </div>
                         <div class="grid grid-cols-1 md:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] gap-4 items-start">
                             <div class="space-y-4 min-w-0">
 
@@ -13368,6 +13394,11 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 return output;
             }
 
+            function getPushVapidPublicKey() {
+                const settings = typeof systemSettings === 'object' && systemSettings ? systemSettings : {};
+                return String(settings.pushVapidPublicKey || '').trim();
+            }
+
             async function refreshPushSubscriptionUI() {
                 const button = document.getElementById('push-subscription-button');
                 const label = document.getElementById('push-subscription-label');
@@ -13377,7 +13408,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     if (help) help.textContent = 'เบราว์เซอร์หรืออุปกรณ์นี้ยังไม่รองรับการแจ้งเตือนแบบ Push';
                     return;
                 }
-                const vapidKey = window.HRBT_CONFIG?.PUSH?.vapidPublicKey || '';
+                const vapidKey = getPushVapidPublicKey();
                 if (!vapidKey) {
                     button.disabled = true;
                     label.textContent = 'ยังเปิดการแจ้งเตือนไม่ได้';
@@ -13406,7 +13437,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
             }
 
             async function showPushOptInPromptAfterLogin() {
-                if (!isPWAApp || !isLoggedIn || !window.HRBT_CONFIG?.PUSH?.vapidPublicKey ||
+                if (!isPWAApp || !isLoggedIn || !getPushVapidPublicKey() ||
                     !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
                     return;
                 }
@@ -13440,7 +13471,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     return;
                 }
 
-                const vapidKey = window.HRBT_CONFIG?.PUSH?.vapidPublicKey || '';
+                const vapidKey = getPushVapidPublicKey();
                 if (!vapidKey) {
                     showToast('ยังไม่ได้ตั้งค่า VAPID Public Key', 'warning');
                     return;
@@ -31955,6 +31986,16 @@ ${slip.textSample}
                             document.getElementById("setting-billingCycleStartDay").value = s.billingCycleStartDay || 26;
                             document.getElementById("setting-billingCycleEndDay").value = s.billingCycleEndDay || 25;
                             document.getElementById("setting-defaultCentralProject").value = s.defaultCentralProject || "(00)บุรีรัมย์";
+                            const pushVapidKeyInput = document.getElementById("setting-pushVapidPublicKey");
+                            if (pushVapidKeyInput) pushVapidKeyInput.value = String(s.pushVapidPublicKey ?? '').trim();
+                            const pushVapidStatus = document.getElementById("push-vapid-setting-status");
+                            if (pushVapidStatus) {
+                                const isPushVapidConfigured = !!(pushVapidKeyInput && pushVapidKeyInput.value);
+                                pushVapidStatus.textContent = isPushVapidConfigured ? 'ตั้งค่าแล้ว' : 'ยังไม่ได้ตั้งค่า';
+                                pushVapidStatus.className = isPushVapidConfigured
+                                    ? 'text-[10px] font-bold text-emerald-700'
+                                    : 'text-[10px] font-bold text-slate-500';
+                            }
                             // LINE token [2026-10-19zu/zv]: จัดการแสดงผลสถานะว่าบันทึกแล้วหรือไม่
                             const lineTokEl = document.getElementById('setting-lineChannelAccessToken');
                             const lineSavedBox = document.getElementById('line-token-saved-box');
@@ -32125,6 +32166,15 @@ ${slip.textSample}
                     return true;
                 }
 
+                function validatePushVapidPublicKeyField(input) {
+                    const value = String(input?.value || '').trim();
+                    const isValid = !value || /^[A-Za-z0-9_-]+={0,2}$/.test(value);
+                    const error = document.getElementById('push-vapid-key-error');
+                    if (error) error.classList.toggle('hidden', isValid);
+                    if (input) input.setAttribute('aria-invalid', isValid ? 'false' : 'true');
+                    return isValid;
+                }
+
                 async function saveAdminSettings() {
                     console.log('[Settings] ▶ saveAdminSettings() ถูกเรียก — empId =', currentEmployeeId, '| SERVER_API_URL =', typeof SERVER_API_URL !== 'undefined' ? (SERVER_API_URL ? 'มีค่า' : 'ว่าง') : 'ไม่นิยาม');
                     initSettingsDirtyTracking();
@@ -32138,6 +32188,13 @@ ${slip.textSample}
                         return;
                     }
                     if (!validateLeaveSettingsForSave()) return;
+                    const pushVapidInput = document.getElementById("setting-pushVapidPublicKey");
+                    const pushVapidPublicKey = String(pushVapidInput?.value || '').trim();
+                    if (!validatePushVapidPublicKeyField(pushVapidInput)) {
+                        showToast('❌ VAPID Public Key ต้องเป็น Base64 URL-safe กรุณาตรวจสอบค่าที่วาง', 'error');
+                        pushVapidInput?.focus();
+                        return;
+                    }
                     const saveButton = document.getElementById('settings-save-button');
                     if (saveButton) {
                         saveButton.disabled = true;
@@ -32215,6 +32272,7 @@ ${slip.textSample}
                             billingCycleStartDay: parseInt(document.getElementById("setting-billingCycleStartDay").value),
                             billingCycleEndDay: parseInt(document.getElementById("setting-billingCycleEndDay").value),
                             defaultCentralProject: document.getElementById("setting-defaultCentralProject").value,
+                            pushVapidPublicKey: pushVapidPublicKey,
                             // 🔧 [2026-10-19zu] LINE token: ส่งเฉพาะเมื่อพิมพ์ค่าใหม่ (เว้นว่าง = คงค่าเดิมใน Script Properties)
                             lineChannelAccessToken: (document.getElementById("setting-lineChannelAccessToken")?.value || '').trim()
                         }
@@ -32248,6 +32306,16 @@ ${slip.textSample}
                             return;
                         }
                         if (saveOk) {
+                            if (typeof systemSettings === 'object' && systemSettings) {
+                                systemSettings.pushVapidPublicKey = pushVapidPublicKey;
+                            }
+                            const pushVapidStatus = document.getElementById("push-vapid-setting-status");
+                            if (pushVapidStatus) {
+                                pushVapidStatus.textContent = pushVapidPublicKey ? 'ตั้งค่าแล้ว' : 'ยังไม่ได้ตั้งค่า';
+                                pushVapidStatus.className = pushVapidPublicKey
+                                    ? 'text-[10px] font-bold text-emerald-700'
+                                    : 'text-[10px] font-bold text-slate-500';
+                            }
                             if (typeof ClientCache !== 'undefined') {
                                 try { ClientCache.invalidate(key => key.startsWith('getSystemSettings::')); } catch (cacheErr) { console.warn('[Settings] cache invalidate', cacheErr); }
                             }
@@ -32324,7 +32392,7 @@ ${slip.textSample}
                     try {
                         if (typeof supabaseClient === 'undefined' || !supabaseClient || typeof supabaseClient.from !== 'function') return false;
                         const rows = Object.entries(settingsMap || {}).map(([key_name, value]) => {
-                            if (value === null || value === undefined || value === '') return null;
+                            if (value === null || value === undefined || (value === '' && key_name !== 'pushVapidPublicKey')) return null;
                             let default_value;
                             if (typeof value === 'boolean') default_value = value ? 'true' : 'false';
                             else default_value = String(value);

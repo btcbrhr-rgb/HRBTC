@@ -14,10 +14,6 @@ window.HRBT_CONFIG = {
     anonKey: 'sb_publishable__MbMYXLfBvlHHb6bKwigfA_vtGnn5Ll',
     mode: 'hybrid'
   },
-  PUSH: {
-    vapidPublicKey: ''
-  },
-
   // Company Info (used across the app)
   COMPANY: {
     name: 'บริษัท บุรีรัมย์ธงชัยก่อสร้าง จำกัด',
