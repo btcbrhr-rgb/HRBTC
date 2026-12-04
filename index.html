@@ -61,11 +61,11 @@
             var installDismissDays = 30;
             var installPromptTimer = null;
             var requestedMode = new URLSearchParams(window.location.search).get('mode');
-            if (requestedMode === 'admin' || requestedMode === 'employee') {
+            var hasActiveSession = sessionStorage.getItem('is_logged_in') === 'true' &&
+                !!sessionStorage.getItem('logged_in_emp_id');
+            if (!hasActiveSession && (requestedMode === 'admin' || requestedMode === 'employee')) {
                 sessionStorage.setItem('hrbtc_app_mode', requestedMode);
-                if (requestedMode === 'employee') {
-                    sessionStorage.setItem('is_admin_mode', 'false');
-                }
+                sessionStorage.setItem('is_admin_mode', requestedMode === 'admin' ? 'true' : 'false');
             }
 
             window.addEventListener('beforeinstallprompt', function (event) {
@@ -13165,11 +13165,16 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     hideLoginContainer();
                     const userRole = (employeeData && (employeeData["สิทธิ์การใช้งาน"] || employeeData.role) || "").toString().trim();
                     const isUserAdminRole = isAdminRole(userRole) || isManagerRole(userRole);
-                    const savedAdminMode = sessionStorage.getItem("is_admin_mode") === "true";
+                    const savedMode = sessionStorage.getItem("is_admin_mode");
+                    const savedAdminMode = savedMode === "true";
                     const savedAdminTab = sessionStorage.getItem("admin_active_tab");
                     const savedActivePage = sessionStorage.getItem("active_page");
-                    const requestedAppMode = sessionStorage.getItem("hrbtc_app_mode") ||
-                        new URLSearchParams(window.location.search).get("mode");
+                    const requestedAppMode = savedMode === "true"
+                        ? "admin"
+                        : savedMode === "false"
+                            ? "employee"
+                            : (sessionStorage.getItem("hrbtc_app_mode") ||
+                                new URLSearchParams(window.location.search).get("mode"));
 
                     const isAdminEmpId = (savedEmpId || currentEmployeeId || (employeeData && employeeData["รหัสพนักงาน"]) || "").toString().trim().toLowerCase() === 'admin';
                     const shouldEnterAdmin = requestedAppMode === "employee"
@@ -14157,10 +14162,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 // session-only
                 sessionStorage.setItem('pin_verified_' + empId, 'true');
                 try {
-                    sessionStorage.removeItem("admin_active_tab");
+                    adminActiveTab = sessionStorage.getItem("admin_active_tab") || "dashboard";
                 } catch(e) {}
-                // 🔧 2026-10-17zj: login ใหม่ต้องเริ่มที่ dashboard เสมอ — ล้างตัวแปรค้าง session เก่า (เช่น project-matrix) กันไฮไลต์ผิดเมนู
-                try { adminActiveTab = 'dashboard'; } catch(e) {}
 
                 // ⚡ แสดง Loading Overlay แล้วโหลดข้อมูลทั้งหมดก่อนแสดง UI
                 showLoginLoading();
@@ -14205,9 +14208,14 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
                 const userRole = (employeeData && (employeeData["สิทธิ์การใช้งาน"] || employeeData.role) || "").toString().trim();
                 const isAdminEmpId = (empId || currentEmployeeId || (employeeData && employeeData["รหัสพนักงาน"]) || "").toString().trim().toLowerCase() === 'admin';
-                const targetPage = deepLinkTargetPage || (isAdminEmpId ? null : "home");
-                const requestedAppMode = sessionStorage.getItem("hrbtc_app_mode") ||
-                    new URLSearchParams(window.location.search).get("mode");
+                const targetPage = deepLinkTargetPage || (isAdminEmpId ? null : (sessionStorage.getItem("active_page") || "home"));
+                const savedMode = sessionStorage.getItem("is_admin_mode");
+                const requestedAppMode = savedMode === "true"
+                    ? "admin"
+                    : savedMode === "false"
+                        ? "employee"
+                        : (sessionStorage.getItem("hrbtc_app_mode") ||
+                            new URLSearchParams(window.location.search).get("mode"));
                 const hasAdminRole = typeof isAdminRole === 'function' && isAdminRole(userRole);
                 const hasManagerRole = typeof isManagerRole === 'function' && isManagerRole(userRole);
                 if (!deepLinkTargetPage && (
@@ -19303,6 +19311,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 try {
                     sessionStorage.setItem("active_page", target);
                     sessionStorage.setItem("is_admin_mode", "false");
+                    sessionStorage.setItem("hrbtc_app_mode", "employee");
                 } catch(e) {}
 
                 // 🔧 Reset scroll เมื่อเปลี่ยนหน้า [2026-11-28S]
@@ -19651,6 +19660,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
                 try {
                     sessionStorage.setItem("is_admin_mode", "true");
+                    sessionStorage.setItem("hrbtc_app_mode", "admin");
                     sessionStorage.setItem("admin_active_tab", adminActiveTab || "dashboard");
                 } catch(e) {}
                 // แสดง connection dot เฉพาะโหมด Admin
@@ -19802,6 +19812,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                 try {
                     sessionStorage.setItem("is_admin_mode", isAdminMode ? "true" : "false");
+                    sessionStorage.setItem("hrbtc_app_mode", isAdminMode ? "admin" : "employee");
                 } catch(e) {}
 
                 if (isAdminMode) {
