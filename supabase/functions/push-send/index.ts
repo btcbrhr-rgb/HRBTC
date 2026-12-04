@@ -297,7 +297,11 @@ serve(async (req) => {
     title: queue.title || 'HRBTC',
     body: queue.body || 'มีการแจ้งเตือนใหม่',
     tag: queue.tag || 'hrbtc-notification',
-    data: { url: notificationUrl },
+    data: {
+      url: notificationUrl,
+      queueId: queue.id,
+      tag: queue.tag || 'hrbtc-notification',
+    },
   });
 
   let sent = 0;

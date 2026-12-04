@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'hrbtc-pwa-v7';
+const CACHE_VERSION = 'hrbtc-pwa-v8';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -61,7 +61,11 @@ self.addEventListener('push', function (event) {
       clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
         clientList.forEach(function (client) {
           try {
-            client.postMessage({ type: 'HRBTC_PUSH_RECEIVED', tag: payload.tag || '' });
+            client.postMessage({
+              type: 'HRBTC_PUSH_RECEIVED',
+              tag: payload.tag || '',
+              queueId: payload.data && payload.data.queueId ? payload.data.queueId : null
+            });
           } catch (e) {}
         });
       })
@@ -71,15 +75,20 @@ self.addEventListener('push', function (event) {
 
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
-  var targetUrl = event.notification.data && event.notification.data.url
-    ? event.notification.data.url
-    : '/';
+  var notifData = event.notification && event.notification.data ? event.notification.data : {};
+  var targetUrl = notifData.url ? notifData.url : '/index.html?mode=employee&hrbtc_page=home';
+  var queueId = notifData.queueId || null;
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
       var resolvedTarget = new URL(targetUrl, self.location.origin);
+      if (queueId) {
+        resolvedTarget.searchParams.set('push_queue_id', String(queueId));
+      }
       var appShellPaths = ['/', '/index.html', '/employee.html'];
       var targetIsAppShell = appShellPaths.indexOf(resolvedTarget.pathname) >= 0;
+      var targetPage = resolvedTarget.searchParams.get('hrbtc_page') || '';
+      var openNotifications = resolvedTarget.searchParams.get('open_notifications') === '1';
 
       for (var i = 0; i < clientList.length; i++) {
         var client = clientList[i];
@@ -93,7 +102,18 @@ self.addEventListener('notificationclick', function (event) {
         var clientMatchesTarget = clientOriginUrl.href === resolvedTarget.href ||
           (targetIsAppShell && appShellPaths.indexOf(clientOriginUrl.pathname) >= 0);
         if (clientMatchesTarget && 'focus' in client) {
-          return client.focus();
+          return client.focus().then(function (focusedClient) {
+            try {
+              (focusedClient || client).postMessage({
+                type: 'HRBTC_PUSH_CLICKED',
+                url: resolvedTarget.href,
+                page: targetPage,
+                queueId: queueId,
+                openNotifications: openNotifications
+              });
+            } catch (e) {}
+            return focusedClient || client;
+          });
         }
       }
       if (clients.openWindow) return clients.openWindow(resolvedTarget.href);
