@@ -13167,8 +13167,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     const isUserAdminRole = isAdminRole(userRole) || isManagerRole(userRole);
                     const savedMode = sessionStorage.getItem("is_admin_mode");
                     const savedAdminMode = savedMode === "true";
-                    const savedAdminTab = sessionStorage.getItem("admin_active_tab");
-                    const savedActivePage = sessionStorage.getItem("active_page");
+                    const routeState = new URLSearchParams(window.location.search);
+                    const savedAdminTab = routeState.get("hrbtc_admin_tab") || sessionStorage.getItem("admin_active_tab");
+                    const savedActivePage = routeState.get("hrbtc_page") || sessionStorage.getItem("active_page");
                     const requestedAppMode = savedMode === "true"
                         ? "admin"
                         : savedMode === "false"
@@ -14162,7 +14163,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 // session-only
                 sessionStorage.setItem('pin_verified_' + empId, 'true');
                 try {
-                    adminActiveTab = sessionStorage.getItem("admin_active_tab") || "dashboard";
+                    const routeState = new URLSearchParams(window.location.search);
+                    adminActiveTab = routeState.get("hrbtc_admin_tab") ||
+                        sessionStorage.getItem("admin_active_tab") || "dashboard";
                 } catch(e) {}
 
                 // ⚡ แสดง Loading Overlay แล้วโหลดข้อมูลทั้งหมดก่อนแสดง UI
@@ -14208,7 +14211,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
                 const userRole = (employeeData && (employeeData["สิทธิ์การใช้งาน"] || employeeData.role) || "").toString().trim();
                 const isAdminEmpId = (empId || currentEmployeeId || (employeeData && employeeData["รหัสพนักงาน"]) || "").toString().trim().toLowerCase() === 'admin';
-                const targetPage = deepLinkTargetPage || (isAdminEmpId ? null : (sessionStorage.getItem("active_page") || "home"));
+                const routeState = new URLSearchParams(window.location.search);
+                const targetPage = deepLinkTargetPage || (isAdminEmpId ? null :
+                    (routeState.get("hrbtc_page") || sessionStorage.getItem("active_page") || "home"));
                 const savedMode = sessionStorage.getItem("is_admin_mode");
                 const requestedAppMode = savedMode === "true"
                     ? "admin"
@@ -19305,6 +19310,16 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 return `${d.getDate()} ${thMonths[d.getMonth()]} ${d.getFullYear() + 543}`;
             }
 
+            function persistAppRouteState(key, value) {
+                try {
+                    const url = new URL(window.location.href);
+                    url.searchParams.set(key, String(value));
+                    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+                } catch (error) {
+                    console.warn("[Navigation] Could not persist current page in URL:", error);
+                }
+            }
+
             // --- ส่วนจัดการหน้าจอและการเปลี่ยนหน้า ---
             function navigateTo(target) {
                 activePage = target;
@@ -19313,6 +19328,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     sessionStorage.setItem("is_admin_mode", "false");
                     sessionStorage.setItem("hrbtc_app_mode", "employee");
                 } catch(e) {}
+                persistAppRouteState("hrbtc_page", target);
 
                 // 🔧 Reset scroll เมื่อเปลี่ยนหน้า [2026-11-28S]
                 const empMain = document.querySelector('#app > main');
@@ -19904,6 +19920,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 try {
                     sessionStorage.setItem("admin_active_tab", tabId);
                 } catch(e) {}
+                persistAppRouteState("hrbtc_admin_tab", tabId);
 
                 // ซ่อน Drawer เมนูบนมือถือเมื่อเลือกแท็บ
                 toggleAdminMobileSidebar(false);
@@ -32196,6 +32213,7 @@ ${slip.textSample}
                         if (el.id !== 'settings-search') count++;
                     });
                     if (count === 0) return false;
+                    if (!savedSettingsFormSnapshot) return settingsFormUserEdited;
                     return getSettingsFormSnapshot() !== savedSettingsFormSnapshot;
                 }
 
