@@ -127,7 +127,27 @@ serve(async (req) => {
     }
   };
 
-  const privateKey = Deno.env.get('VAPID_PRIVATE_KEY') || '';
+  const { data: serverConfig, error: serverConfigError } = await supabase
+    .from('push_server_config')
+    .select('vapid_public_key,vapid_private_key,vapid_subject,enabled')
+    .eq('id', 1)
+    .maybeSingle();
+  if (serverConfigError && !/does not exist|schema cache/i.test(String(serverConfigError.message || ''))) {
+    await markQueueFailed('PUSH_CONFIG_LOOKUP_FAILED', 'Could not load push_server_config:', serverConfigError);
+    return new Response(JSON.stringify({ error: 'Could not load Push configuration' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+  if (serverConfig && serverConfig.enabled === false) {
+    await markQueueFailed('PUSH_DISABLED_BY_ADMIN', 'Web Push notifications are paused in Admin Settings');
+    return new Response(JSON.stringify({ status: 'failed', error: 'PUSH_DISABLED_BY_ADMIN' }), {
+      status: 200,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+
+  const privateKey = String(serverConfig?.vapid_private_key || '').trim() || Deno.env.get('VAPID_PRIVATE_KEY') || '';
   if (!privateKey) {
     await markQueueFailed('VAPID_PRIVATE_KEY_MISSING', 'VAPID private key is not configured');
     return new Response(JSON.stringify({ error: 'VAPID private key not configured' }), {
@@ -136,22 +156,25 @@ serve(async (req) => {
     });
   }
 
-  const { data: vapidSetting, error: vapidSettingError } = await supabase
-    .from('system_settings')
-    .select('default_value')
-    .eq('key_name', 'pushVapidPublicKey')
-    .maybeSingle();
-  if (vapidSettingError) {
-    await markQueueFailed('VAPID_PUBLIC_KEY_LOOKUP_FAILED', 'Could not load VAPID Public Key from system settings:', vapidSettingError);
-    return new Response(JSON.stringify({ error: 'Could not load VAPID Public Key from system settings' }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
-  }
-  const publicKey = String(vapidSetting?.default_value || '').trim();
+  let publicKey = String(serverConfig?.vapid_public_key || '').trim();
   if (!publicKey) {
-    await markQueueFailed('VAPID_PUBLIC_KEY_MISSING', 'VAPID Public Key is not configured in system settings');
-    return new Response(JSON.stringify({ error: 'VAPID Public Key not configured in system settings' }), {
+    const { data: vapidSetting, error: vapidSettingError } = await supabase
+      .from('system_settings')
+      .select('default_value')
+      .eq('key_name', 'pushVapidPublicKey')
+      .maybeSingle();
+    if (vapidSettingError) {
+      await markQueueFailed('VAPID_PUBLIC_KEY_LOOKUP_FAILED', 'Could not load VAPID Public Key from system settings:', vapidSettingError);
+      return new Response(JSON.stringify({ error: 'Could not load VAPID Public Key from system settings' }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    publicKey = String(vapidSetting?.default_value || '').trim();
+  }
+  if (!publicKey) {
+    await markQueueFailed('VAPID_PUBLIC_KEY_MISSING', 'VAPID Public Key is not configured');
+    return new Response(JSON.stringify({ error: 'VAPID Public Key not configured' }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
@@ -218,9 +241,16 @@ serve(async (req) => {
     });
   }
 
+  const rawSubject = String(serverConfig?.vapid_subject || '').trim() ||
+    Deno.env.get('VAPID_SUBJECT') ||
+    'mailto:admin@hrbtc.local';
+  const vapidSubject = /^(mailto:|https?:\/\/)/i.test(rawSubject)
+    ? rawSubject
+    : 'mailto:' + rawSubject;
+
   try {
     webpush.setVapidDetails(
-      Deno.env.get('VAPID_SUBJECT') || 'mailto:admin@hrbtc.local',
+      vapidSubject,
       publicKey,
       privateKey,
     );
@@ -234,7 +264,7 @@ serve(async (req) => {
 
   let query = supabase
     .from('push_subscriptions')
-    .select('id,endpoint,p256dh,auth')
+    .select('id,emp_id,endpoint,p256dh,auth')
     .eq('active', true)
     .eq('client_type', 'mobile_pwa');
   if (queue.emp_id) query = query.eq('emp_id', queue.emp_id);
@@ -246,6 +276,19 @@ serve(async (req) => {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
+  }
+
+  let disabledAnnouncementEmps = new Set<string>();
+  if (!queue.emp_id) {
+    const { data: prefs } = await supabase
+      .from('employee_notification_prefs')
+      .select('emp_id')
+      .eq('announcement', false);
+    if (Array.isArray(prefs)) {
+      disabledAnnouncementEmps = new Set(
+        prefs.map((p) => String(p.emp_id || '').trim().toUpperCase()).filter(Boolean),
+      );
+    }
   }
 
   const notificationUrl = typeof queue.url === 'string' &&
@@ -261,7 +304,11 @@ serve(async (req) => {
   let failed = 0;
   let attempted = 0;
   let deliveryErrorCode = '';
-  const subscriptionList = subscriptions || [];
+  const subscriptionList = (subscriptions || []).filter((subscription) => {
+    if (queue.emp_id) return true;
+    const empKey = String(subscription.emp_id || '').trim().toUpperCase();
+    return empKey && empKey !== 'ADMIN' && !disabledAnnouncementEmps.has(empKey);
+  });
   const batchSize = 10;
   for (let i = 0; i < subscriptionList.length; i += batchSize) {
     const batch = subscriptionList.slice(i, i + batchSize);
