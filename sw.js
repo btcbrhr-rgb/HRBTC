@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'hrbtc-pwa-v8';
+const CACHE_VERSION = 'hrbtc-pwa-v9';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -19,7 +19,14 @@ function createOfflineNavigationResponse() {
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE_VERSION).then(function (cache) {
-      return cache.addAll(APP_SHELL);
+      return Promise.all(APP_SHELL.map(function (url) {
+        return fetch(new Request(url, { cache: 'reload' })).then(function (response) {
+          if (response && response.ok) {
+            return cache.put(url, response);
+          }
+          return cache.add(url);
+        });
+      }));
     }).then(function () {
       return self.skipWaiting();
     })
