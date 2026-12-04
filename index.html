@@ -24471,16 +24471,65 @@ async function loadAdminEmployees() {
             // ══════════════════════════════════════════════════════════════
             // 📋 สถานะและฟังก์ชันรายการใบลา (Leave Records State)
             // ══════════════════════════════════════════════════════════════
+            function getApprovalAccountingMonthYear(value) {
+                if (!value) return null;
+                const text = value.toString().trim();
+                let year, month, day;
+                let match = text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+                if (match) {
+                    year = parseInt(match[1], 10);
+                    month = parseInt(match[2], 10);
+                    day = parseInt(match[3], 10);
+                } else {
+                    match = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+                    if (match) {
+                        day = parseInt(match[1], 10);
+                        month = parseInt(match[2], 10);
+                        year = parseInt(match[3], 10);
+                    } else {
+                        const ms = parseUniversalDateValue(text);
+                        if (ms <= 0) return null;
+                        const parsed = new Date(ms);
+                        year = parsed.getFullYear();
+                        month = parsed.getMonth() + 1;
+                        day = parsed.getDate();
+                    }
+                }
+                if (year > 2400) year -= 543;
+                if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+                const startDay = parseInt(systemSettings?.billingCycleStartDay, 10) || 26;
+                const cycleEnd = new Date(year, month - 1 + (day >= startDay ? 1 : 0), 1);
+                return { month: cycleEnd.getMonth() + 1, year: cycleEnd.getFullYear() + 543 };
+            }
+
             let _adminAllLeaveRecords = [];
             let _adminLeaveSelectedMonth = new Date().getMonth() + 1; // Default to current month (1-12)
             let _adminLeaveSelectedYear = new Date().getFullYear() + 543;
+            let _adminApprovalCycleSelectionInitialized = false;
             const THAI_MONTHS_SHORT_LEAVE = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+
+            function initializeAdminApprovalCycleSelection() {
+                if (_adminApprovalCycleSelectionInitialized) return;
+                const currentCycle = getApprovalAccountingMonthYear(getTodayDateString());
+                if (currentCycle) {
+                    _adminLeaveSelectedMonth = currentCycle.month;
+                    _adminCorrectionSelectedMonth = currentCycle.month;
+                    _adminAdvanceSelectedMonth = currentCycle.month;
+                    _adminLeaveSelectedYear = currentCycle.year;
+                    _adminCorrectionSelectedYear = currentCycle.year;
+                    _adminAdvanceSelectedYear = currentCycle.year;
+                }
+                _adminApprovalCycleSelectionInitialized = true;
+            }
 
             function getLeaveRecordMonthYear(req) {
                 if (!req) return null;
                 const dateVal = (req["วันที่เริ่ม"] || req.start_date || req["วันที่ยื่น"] || req["วันที่ส่ง"] || req.created_at || '').toString().trim();
                 if (!dateVal) return null;
 
+                const cycle = getApprovalAccountingMonthYear(dateVal);
+                if (cycle) return cycle;
                 const ms = parseUniversalDateValue(dateVal);
                 if (ms > 0) {
                     const d = new Date(ms);
@@ -24515,6 +24564,8 @@ async function loadAdminEmployees() {
                 const dateVal = (req["วันที่"] || req.date || req["วันที่ส่ง"] || req.created_at || '').toString().trim();
                 if (!dateVal) return null;
 
+                const cycle = getApprovalAccountingMonthYear(dateVal);
+                if (cycle) return cycle;
                 const ms = parseUniversalDateValue(dateVal);
                 if (ms > 0) {
                     const d = new Date(ms);
@@ -24547,11 +24598,13 @@ async function loadAdminEmployees() {
             function getAdvanceRecordMonthYear(req) {
                 if (!req) return null;
                 const cycleStr = (req["รอบจ่าย"] || req.pay_cycle || '').toString().trim();
+                const dateStr = (req["วันที่เบิก"] || req["วันที่ส่งคำขอ"] || req.request_date || req.created_at || '').toString().trim();
+                const accountingCycle = getApprovalAccountingMonthYear(dateStr);
+                if (accountingCycle) return accountingCycle;
                 if (cycleStr && typeof parsePayslipPeriod === 'function') {
                     const p = parsePayslipPeriod(cycleStr, req);
                     if (p && p.month && p.year) return p;
                 }
-                const dateStr = (req["วันที่เบิก"] || req["วันที่ส่งคำขอ"] || req.request_date || req.created_at || '').toString().trim();
                 if (dateStr && typeof parsePayslipPeriod === 'function') {
                     const p = parsePayslipPeriod(dateStr, req);
                     if (p && p.month && p.year) return p;
@@ -24594,6 +24647,7 @@ async function loadAdminEmployees() {
                 const leaveContainer = document.getElementById("admin-leave-table-body");
                 const correctionContainer = document.getElementById("admin-correction-table-body");
                 const advanceContainer = document.getElementById("admin-advance-table-body");
+                initializeAdminApprovalCycleSelection();
 
                 if (leaveContainer && (!leaveContainer.children.length || leaveContainer.querySelector('.tbl-empty-row'))) leaveContainer.innerHTML = `<tr><td colspan="9" class="py-5 text-center text-slate-500 italic"><i class="fa-solid fa-spinner fa-pulse" aria-hidden="true"></i> กำลังโหลดรายการใบลา…</td></tr>`;
                 if (correctionContainer && (!correctionContainer.children.length || correctionContainer.querySelector('.tbl-empty-row'))) correctionContainer.innerHTML = `<tr><td colspan="9" class="py-5 text-center text-slate-500 italic"><i class="fa-solid fa-spinner fa-pulse" aria-hidden="true"></i> กำลังโหลดรายการแก้ไขเวลา…</td></tr>`;
@@ -24613,6 +24667,17 @@ async function loadAdminEmployees() {
                 }
 
                 const safeJson = obj => JSON.stringify(obj).replace(/'/g, "\\'");
+                const loadAllApprovalRows = async query => {
+                    const rows = [];
+                    const pageSize = 1000;
+                    for (let offset = 0; ; offset += pageSize) {
+                        const { data, error } = await query.range(offset, offset + pageSize - 1);
+                        if (error) throw error;
+                        const page = Array.isArray(data) ? data : [];
+                        rows.push(...page);
+                        if (page.length < pageSize) return { data: rows };
+                    }
+                };
 
                 await fetchAdminEmployeeList();
 
@@ -24722,10 +24787,11 @@ async function loadAdminEmployees() {
                 function initLeaveYearSelector(availableYears, activeYear) {
                     const sel = document.getElementById('admin-leave-year-select');
                     if (!sel) return;
-                    const thisYearThai = new Date().getFullYear() + 543;
+                    const thisYearThai = (getApprovalAccountingMonthYear(getTodayDateString()) || {}).year || (new Date().getFullYear() + 543);
                     const yearsSet = new Set(availableYears || []);
                     yearsSet.add(thisYearThai);
                     yearsSet.add(thisYearThai - 1);
+                    yearsSet.add(activeYear);
                     const sortedYears = Array.from(yearsSet).sort((a, b) => b - a);
 
                     sel.innerHTML = '';
@@ -24754,9 +24820,9 @@ async function loadAdminEmployees() {
                     const tabsEl = document.getElementById('admin-leave-month-tabs');
                     if (!tabsEl) return;
 
-                    const now = new Date();
-                    const thisMonth = now.getMonth() + 1;
-                    const thisYearThai = now.getFullYear() + 543;
+                    const currentCycle = getApprovalAccountingMonthYear(getTodayDateString());
+                    const thisMonth = currentCycle ? currentCycle.month : new Date().getMonth() + 1;
+                    const thisYearThai = currentCycle ? currentCycle.year : new Date().getFullYear() + 543;
 
                     const monthCountMap = {};
                     let yearTotalCount = 0;
@@ -24933,10 +24999,11 @@ async function loadAdminEmployees() {
                 function initCorrectionYearSelector(availableYears, activeYear) {
                     const sel = document.getElementById('admin-correction-year-select');
                     if (!sel) return;
-                    const thisYearThai = new Date().getFullYear() + 543;
+                    const thisYearThai = (getApprovalAccountingMonthYear(getTodayDateString()) || {}).year || (new Date().getFullYear() + 543);
                     const yearsSet = new Set(availableYears || []);
                     yearsSet.add(thisYearThai);
                     yearsSet.add(thisYearThai - 1);
+                    yearsSet.add(activeYear);
                     const sortedYears = Array.from(yearsSet).sort((a, b) => b - a);
 
                     sel.innerHTML = '';
@@ -24965,9 +25032,9 @@ async function loadAdminEmployees() {
                     const tabsEl = document.getElementById('admin-correction-month-tabs');
                     if (!tabsEl) return;
 
-                    const now = new Date();
-                    const thisMonth = now.getMonth() + 1;
-                    const thisYearThai = now.getFullYear() + 543;
+                    const currentCycle = getApprovalAccountingMonthYear(getTodayDateString());
+                    const thisMonth = currentCycle ? currentCycle.month : new Date().getMonth() + 1;
+                    const thisYearThai = currentCycle ? currentCycle.year : new Date().getFullYear() + 543;
 
                     const monthCountMap = {};
                     let yearTotalCount = 0;
@@ -25193,10 +25260,11 @@ async function loadAdminEmployees() {
                 function initAdvanceYearSelector(availableYears, activeYear) {
                     const sel = document.getElementById('admin-advance-year-select');
                     if (!sel) return;
-                    const thisYearThai = new Date().getFullYear() + 543;
+                    const thisYearThai = (getApprovalAccountingMonthYear(getTodayDateString()) || {}).year || (new Date().getFullYear() + 543);
                     const yearsSet = new Set(availableYears || []);
                     yearsSet.add(thisYearThai);
                     yearsSet.add(thisYearThai - 1);
+                    yearsSet.add(activeYear);
                     const sortedYears = Array.from(yearsSet).sort((a, b) => b - a);
 
                     sel.innerHTML = '';
@@ -25225,9 +25293,9 @@ async function loadAdminEmployees() {
                     const tabsEl = document.getElementById('admin-advance-month-tabs');
                     if (!tabsEl) return;
 
-                    const now = new Date();
-                    const thisMonth = now.getMonth() + 1;
-                    const thisYearThai = now.getFullYear() + 543;
+                    const currentCycle = getApprovalAccountingMonthYear(getTodayDateString());
+                    const thisMonth = currentCycle ? currentCycle.month : new Date().getMonth() + 1;
+                    const thisYearThai = currentCycle ? currentCycle.year : new Date().getFullYear() + 543;
 
                     const monthCountMap = {};
                     let yearTotalCount = 0;
@@ -25446,13 +25514,12 @@ async function loadAdminEmployees() {
                     try {
                         // 🔧 2026-10-19ze: select เฉพาะคอลัมน์ (ลด Egress 2.2 รอบ 2) — render ใช้ + Token/เอกสารแนบ/จำนวนมีอยู่ในคอลัมน์
                         const [lRes, cRes, aRes] = await Promise.all([
-                            supabaseClient.from('leave_requests').select('doc_id,emp_id,emp_name,leave_type,start_date,end_date,days_count,reason,status,approved_by,notes,attachments').order('start_date', { ascending: false }).limit(1000),
-                            supabaseClient.from('time_corrections').select('emp_id,emp_name,date,new_time_in,new_time_out,reason,status,project,approved_by,notes').order('date', { ascending: false }).limit(1000),
+                            loadAllApprovalRows(supabaseClient.from('leave_requests').select('doc_id,emp_id,emp_name,leave_type,start_date,end_date,days_count,reason,status,approved_by,notes,attachments').order('start_date', { ascending: false })),
+                            loadAllApprovalRows(supabaseClient.from('time_corrections').select('emp_id,emp_name,date,new_time_in,new_time_out,reason,status,project,approved_by,notes').order('date', { ascending: false })),
                             // 🔧 2026-10-19ze: advance_requests ไม่มี doc_id/approved_by ใน schema → ใช้ id แทน (ลด Egress 2.2 รอบ 3)
-                            supabaseClient.from('advance_requests').select('id,emp_id,emp_name,amount,request_date,pay_cycle,status,payout_channel,notes,created_at').order('request_date', { ascending: false }).limit(1000)
+                            loadAllApprovalRows(supabaseClient.from('advance_requests').select('id,emp_id,emp_name,amount,request_date,pay_cycle,status,payout_channel,notes,created_at').order('request_date', { ascending: false }))
                         ]);
 
-                        if (!lRes.error && !cRes.error && !aRes.error) {
                             renderLeave({
                                 status: 'success',
                                 data: (lRes.data || []).map(l => ({
@@ -25513,7 +25580,6 @@ async function loadAdminEmployees() {
                             if (typeof renderAdminDashboardPending === 'function') renderAdminDashboardPending();
                             if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
                             return;
-                        }
                     } catch (sbErr) {
                         if (typeof logDbActivity === 'function') {
                             logDbActivity('ERROR', 'Approvals', `โหลดรายการรออนุมัติไม่สำเร็จ: ${sbErr.message || sbErr}`, 'error');
@@ -25530,13 +25596,11 @@ async function loadAdminEmployees() {
 
                     // 🔧 2026-10-19ze: select เฉพาะคอลัมน์ (ลด Egress 2.2 รอบ 2) — คอลัมน์/แก้เวลา/เบิกเงิน กับรายการอนุมัติ
                     const [leaveSb, corrSb, advSb] = await Promise.all([
-                        supabaseClient.from('leave_requests').select('doc_id,emp_id,emp_name,leave_type,duration,start_date,end_date,reason,status,approved_by,notes').limit(1000),
-                        supabaseClient.from('time_corrections').select('emp_id,emp_name,date,new_time_in,new_time_out,reason,status,project,approved_by,notes').limit(1000),
+                        loadAllApprovalRows(supabaseClient.from('leave_requests').select('doc_id,emp_id,emp_name,leave_type,duration,start_date,end_date,reason,status,approved_by,notes')),
+                        loadAllApprovalRows(supabaseClient.from('time_corrections').select('emp_id,emp_name,date,new_time_in,new_time_out,reason,status,project,approved_by,notes')),
                         // 🔧 2026-10-19ze: advance_requests ไม่มี doc_id/approved_by ใน schema → ใช้ id + created_at แทน (ลด Egress 2.2 รอบ 3)
-                        supabaseClient.from('advance_requests').select('id,emp_id,emp_name,amount,request_date,pay_cycle,status,payout_channel,notes,created_at').limit(1000)
+                        loadAllApprovalRows(supabaseClient.from('advance_requests').select('id,emp_id,emp_name,amount,request_date,pay_cycle,status,payout_channel,notes,created_at'))
                     ]);
-                    const failedQuery = [leaveSb, corrSb, advSb].find(result => result.error);
-                    if (failedQuery) throw failedQuery.error;
 
                     // Map Supabase data to Thai field names format
                     const leaveData = (Array.isArray(leaveSb.data) ? leaveSb.data : []).map(l => ({
@@ -27409,101 +27473,68 @@ async function loadAdminEmployees() {
                             }
                         }
 
-                        // ⚡ FAST PATH FOR ADVANCE BATCH: Bulk Supabase update + Single Batch GAS call (<100ms UI response)
-                        if (batchOperationType === 'advance' && supabaseClient) {
+                        if (batchOperationType === 'advance') {
                             try {
-                                const updateData = {
-                                    status: status,
-                                    updated_at: new Date().toISOString()
-                                };
-                                if (approvedBy) updateData.approved_by = approvedBy;
-                                if (status === 'อนุมัติแล้ว' || status === 'Approved') {
-                                    updateData.approved_at = getTodayDateString();
+                                const response = await fetchWithTimeout(SERVER_API_URL, {
+                                    method: "POST",
+                                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                                    body: JSON.stringify({
+                                        action: "approveAdvance",
+                                        status,
+                                        approvedBy,
+                                        note,
+                                        adminId: currentEmployeeId,
+                                        requests: items.map(it => ({
+                                            id: it.id || undefined,
+                                            empId: it.empId,
+                                            date: it.date,
+                                            amount: it.amount,
+                                            payCycle: it.payCycle || ''
+                                        }))
+                                    }),
+                                    timeout: 60000
+                                });
+                                if (!response || !['success', 'partial_success'].includes(response.status)) {
+                                    throw new Error(response && response.message ? response.message : 'ตอบรับจากเซิร์ฟเวอร์ผิดรูปแบบ');
                                 }
-                                if (note) updateData.notes = note;
-
-                                const advIds = items.map(it => it.id).filter(Boolean);
-                                let sbBatchErr = null;
-                                if (advIds.length > 0) {
-                                    const { error: e } = await supabaseClient.from('advance_requests').update(updateData).in('id', advIds);
-                                    if (e) sbBatchErr = e;
-                                }
-                                const noIdItems = items.filter(it => !it.id && it.empId);
-                                if (noIdItems.length > 0) {
-                                    const resList = await Promise.all(noIdItems.map(it => {
-                                        let q = supabaseClient.from('advance_requests').update(updateData).eq('emp_id', it.empId);
-                                        if (it.date) q = q.eq('request_date', it.date);
-                                        return q;
-                                    }));
-                                    const failedItem = resList.find(r => r && r.error);
-                                    if (failedItem) sbBatchErr = failedItem.error;
-                                }
-
-                                // Fallback: หาก column approved_by หรือ approved_at ยังไม่มีใน Supabase Schema ให้บันทึกลง notes แทน
-                                if (sbBatchErr && (updateData.approved_by || updateData.approved_at)) {
-                                    console.warn('[adminDecision batch advance update error, falling back without approved_by column]', sbBatchErr);
-                                    delete updateData.approved_by;
-                                    delete updateData.approved_at;
-                                    const approverNote = approvedBy ? `[อนุมัติโดย: ${approvedBy}]` : '';
-                                    updateData.notes = note ? (approverNote ? `${approverNote} ${note}` : note) : approverNote;
-
-                                    if (advIds.length > 0) {
-                                        await supabaseClient.from('advance_requests').update(updateData).in('id', advIds);
-                                    }
-                                    if (noIdItems.length > 0) {
-                                        await Promise.all(noIdItems.map(it => {
-                                            let q = supabaseClient.from('advance_requests').update(updateData).eq('emp_id', it.empId);
-                                            if (it.date) q = q.eq('request_date', it.date);
-                                            return q;
-                                        }));
-                                    }
+                                if (!response.data || !Array.isArray(response.data.processedRequests)) {
+                                    throw new Error('เซิร์ฟเวอร์ไม่ส่งผลรายการที่บันทึกกลับมา');
                                 }
 
-                                // ⚡ Optimistic UI: ลบแถว เคลียร์ selection ปิด modal ทันที (<100ms)
-                                items.forEach(it => removeApprovalPendingRow('advance', it.rowKey));
+                                const completedKeys = new Set(response.data.processedRequests.map(req =>
+                                    req.id ? `id::${req.id}` : `${req.empId}::${req.date}::${req.amount}`
+                                ));
+                                const succeededItems = items.filter(item => completedKeys.has(item.rowKey));
+                                successCount = succeededItems.length;
+                                failedCount = total - successCount;
+                                succeededItems.forEach(item => removeApprovalPendingRow('advance', item.rowKey));
                                 selectedAdvanceItems.clear();
                                 updateBatchButtons();
-
-                                const selectAllAdvance = document.getElementById('select-all-advance');
-                                if (selectAllAdvance) selectAllAdvance.checked = false;
-                                const advanceCheckboxes = document.querySelectorAll('.advance-checkbox');
-                                advanceCheckboxes.forEach(cb => cb.checked = false);
-
                                 hideApprovalProcessingOverlay();
                                 closeDecisionModal();
-                                showToast(`✅ ${baseVerb}สำเร็จทั้งหมด ${total} รายการ`, "success");
+                                if (failedCount === 0) {
+                                    showToast(`✅ ${baseVerb}สำเร็จทั้งหมด ${successCount}/${total} รายการ`, "success");
+                                } else {
+                                    showToast(`⚠️ ${baseVerb}สำเร็จ ${successCount}/${total}; ${response.message || `ไม่สำเร็จ ${failedCount} รายการ`}`, "warning");
+                                }
+                                if (successCount > 0 && typeof RealtimeSyncManager !== 'undefined' && RealtimeSyncManager.broadcast) {
+                                    RealtimeSyncManager.broadcast('advance_requests', 'UPDATE', { status });
+                                }
+                                await loadAdminApprovals();
                                 updateApprovalStatCards();
                                 if (typeof renderAdminDashboardPending === 'function') renderAdminDashboardPending();
                                 if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
-                                if (typeof RealtimeSyncManager !== 'undefined' && RealtimeSyncManager.broadcast) {
-                                    RealtimeSyncManager.broadcast('advance_requests', 'UPDATE', { status });
-                                }
-
-                                // ⚡ Single Batch Payload to GAS in background (Audit log + LINE notification)
-                                const batchPayload = {
-                                    action: "approveAdvance",
-                                    status: status,
-                                    approvedBy: approvedBy,
-                                    note: note,
-                                    adminId: currentEmployeeId,
-                                    requests: items.map(it => ({
-                                        id: it.id || undefined,
-                                        empId: it.empId,
-                                        date: it.date,
-                                        amount: it.amount,
-                                        payCycle: it.payCycle || ''
-                                    }))
-                                };
-                                fetchWithTimeout(SERVER_API_URL, {
-                                    method: "POST",
-                                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                                    body: JSON.stringify(batchPayload),
-                                    timeout: 60000
-                                }).catch(e => console.warn('[adminDecision batch advance background GAS notify error]', e));
-
                                 return;
-                            } catch (sbBulkErr) {
-                                console.warn('[adminDecision batch advance direct bulk error, falling back to sequential]', sbBulkErr);
+                            } catch (advanceBatchError) {
+                                console.error('[adminDecision batch advance GAS error]', advanceBatchError);
+                                hideApprovalProcessingOverlay();
+                                await loadAdminApprovals();
+                                const timedOut = advanceBatchError.name === 'AbortError' ||
+                                    (advanceBatchError.message && advanceBatchError.message.includes('timeout'));
+                                showToast(timedOut
+                                    ? '⏳ ระบบใช้เวลานาน จึงยังยืนยันผลไม่ได้ ตรวจสอบสถานะรายการอีกครั้ง'
+                                    : `❌ ${baseVerb}เบิกเงินไม่สำเร็จ: ${advanceBatchError.message || advanceBatchError}`, timedOut ? "warning" : "error");
+                                return;
                             }
                         }
 
@@ -27520,44 +27551,6 @@ async function loadAdminEmployees() {
                                 const payload = buildPayload(items[i]);
                                 console.log(`[adminDecision batch ${idx}/${total}]`, payload);
 
-                                // ⚡ Direct Supabase Sync for advance
-                                if (batchOperationType === 'advance' && supabaseClient) {
-                                    try {
-                                        const updateData = {
-                                            status: status,
-                                            updated_at: new Date().toISOString()
-                                        };
-                                        if (approvedBy) updateData.approved_by = approvedBy;
-                                        if (status === 'อนุมัติแล้ว' || status === 'Approved') {
-                                            updateData.approved_at = getTodayDateString();
-                                        }
-                                        if (note) updateData.notes = note;
-                                        let upRes = null;
-                                        if (items[i].id) {
-                                            upRes = await supabaseClient.from('advance_requests').update(updateData).eq('id', items[i].id);
-                                        } else if (items[i].empId) {
-                                            let q = supabaseClient.from('advance_requests').update(updateData).eq('emp_id', items[i].empId);
-                                            if (items[i].date) q = q.eq('request_date', items[i].date);
-                                            upRes = await q;
-                                        }
-                                        if (upRes && upRes.error && (updateData.approved_by || updateData.approved_at)) {
-                                            delete updateData.approved_by;
-                                            delete updateData.approved_at;
-                                            const approverNote = approvedBy ? `[อนุมัติโดย: ${approvedBy}]` : '';
-                                            updateData.notes = note ? (approverNote ? `${approverNote} ${note}` : note) : approverNote;
-                                            if (items[i].id) {
-                                                await supabaseClient.from('advance_requests').update(updateData).eq('id', items[i].id);
-                                            } else if (items[i].empId) {
-                                                let q = supabaseClient.from('advance_requests').update(updateData).eq('emp_id', items[i].empId);
-                                                if (items[i].date) q = q.eq('request_date', items[i].date);
-                                                await q;
-                                            }
-                                        }
-                                    } catch (sbAdvBatchErr) {
-                                        console.warn('[adminDecision batch advance Supabase sync error]', sbAdvBatchErr);
-                                    }
-                                }
-
                                 let response = null;
                                 try {
                                     response = await fetchWithTimeout(SERVER_API_URL, {
@@ -27566,14 +27559,13 @@ async function loadAdminEmployees() {
                                         timeout: 60000
                                     });
                                 } catch (netErr) {
-                                    // ⚡ Timeout: backend อาจสำเร็จแล้ว → treat as success
-                                    if (netErr.name === 'AbortError' || (netErr.message && netErr.message.includes('timeout'))) {
-                                        successCount++;
-                                        removeApprovalPendingRow(batchOperationType, items[i].rowKey);
-                                    } else {
-                                        failedCount++;
-                                        failedItems.push({ ...items[i], reason: netErr.message || String(netErr) });
-                                    }
+                                    failedCount++;
+                                    failedItems.push({
+                                        ...items[i],
+                                        reason: netErr.name === 'AbortError' || (netErr.message && netErr.message.includes('timeout'))
+                                            ? 'หมดเวลารอคำตอบ กรุณาตรวจสอบสถานะรายการอีกครั้ง'
+                                            : (netErr.message || String(netErr))
+                                    });
                                     continue;
                                 }
 
@@ -27635,7 +27627,7 @@ async function loadAdminEmployees() {
 
                             // Always reload pending list from Supabase to stay in sync
                             // (removeApprovalPendingRow may fail for duplicate rows or key mismatches)
-                            loadAdminApprovals();
+                            await loadAdminApprovals();
                             if (typeof RealtimeSyncManager !== 'undefined' && RealtimeSyncManager.broadcast) {
                                 RealtimeSyncManager.broadcast(batchOperationType === 'leave' ? 'leave_requests' : (batchOperationType === 'correction' ? 'time_corrections' : 'advance_requests'), 'UPDATE', { status });
                             }
@@ -27697,134 +27689,9 @@ async function loadAdminEmployees() {
 
                     return withSubmitLock("adminDecision", async () => {
                         try {
-                            // ⚡ Direct Supabase Sync for LEAVE (Instant UI response <100ms)
-                            if (type === 'leave' && approvedStatus !== 'ยกเลิก' && supabaseClient) {
-                                try {
-                                    const docId = data["เลขที่เอกสาร"];
-                                    if (docId) {
-                                        const updateData = {
-                                            status: approvedStatus,
-                                            updated_at: new Date().toISOString()
-                                        };
-                                        if (approvedBy) updateData.approved_by = approvedBy;
-                                        if (approvedStatus === 'อนุมัติแล้ว') updateData.approved_at = getTodayDateString();
-                                        if (note) updateData.notes = note;
-
-                                        const { error: sbLeaveErr } = await supabaseClient.from('leave_requests').update(updateData).eq('doc_id', docId);
-
-                                        // Fallback ถ้า column approved_by/approved_at ยังไม่มีใน Supabase
-                                        if (sbLeaveErr && (updateData.approved_by || updateData.approved_at)) {
-                                            console.warn('[adminDecision single leave fallback]', sbLeaveErr);
-                                            const ud2 = { status: approvedStatus, updated_at: new Date().toISOString() };
-                                            if (note) ud2.notes = note;
-                                            await supabaseClient.from('leave_requests').update(ud2).eq('doc_id', docId);
-                                        }
-
-                                        // ⚡ Optimistic UI: ปิด modal ทันที ไม่รอ GAS
-                                        hideApprovalProcessingOverlay();
-                                        showToast(`✅ พิจารณาคำร้องเสร็จสิ้น`, "success");
-                                        const rowKey = adminCurrentDecisionData?.rowKey || getApprovalRowKey(type, data);
-                                        closeDecisionModal();
-                                        removeApprovalPendingRow(type, rowKey);
-                                        updateApprovalStatCards();
-                                        if (typeof renderAdminDashboardPending === 'function') renderAdminDashboardPending();
-                                        if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
-                                        if (typeof RealtimeSyncManager !== 'undefined' && RealtimeSyncManager.broadcast) {
-                                            RealtimeSyncManager.broadcast('leave_requests', 'UPDATE', { status: approvedStatus });
-                                        }
-
-                                        // ⚡ Background GAS: LINE notify + Audit Log
-                                        fetchWithTimeout(url, {
-                                            method: "POST",
-                                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                                            body: JSON.stringify(payload),
-                                            timeout: 60000
-                                        }).catch(e => console.warn('[adminDecision single leave background GAS notify error]', e));
-
-                                        return;
-                                    }
-                                } catch (sbLeaveEx) {
-                                    console.warn('[adminDecision single leave direct update error]', sbLeaveEx);
-                                }
-                            }
-
                             // 🔒 สำหรับคำขอแก้ไขเวลา (correction): ต้องให้ GAS adminApproveTimeCorrection() ทำงานก่อน
                             // ห้ามเขียน time_corrections.status = 'อนุมัติแล้ว' ลง Supabase ล่วงหน้า เพราะ GAS จะเห็นว่าสถานะไม่ใช่ 'รออนุมัติ' แล้วข้ามการอัปเดตเวลาใหม่ลง time_records!
                             // (ปล่อยให้ตกลงไปเรียก fetchWithTimeout(url, payload) ด้านล่างโดยตรง และเมื่อสำเร็จจะล้าง cache / รีเฟรชตารางให้ทันที)
-
-                            // ⚡ Direct Supabase Sync for advance (Instant UI response <100ms)
-                            if (type === 'advance' && supabaseClient) {
-                                try {
-                                    const updateData = {
-                                        status: approvedStatus,
-                                        updated_at: new Date().toISOString()
-                                    };
-                                    if (approvedBy) updateData.approved_by = approvedBy;
-                                    if (approvedStatus === 'อนุมัติแล้ว' || approvedStatus === 'Approved') {
-                                        updateData.approved_at = getTodayDateString();
-                                    }
-                                    if (note) updateData.notes = note;
-                                    const advanceId = data.id || data["id"];
-                                    let sbOk = false;
-                                    let upErr = null;
-                                    if (advanceId) {
-                                        const { error } = await supabaseClient.from('advance_requests').update(updateData).eq('id', advanceId);
-                                        upErr = error;
-                                        if (!upErr) sbOk = true;
-                                    } else if (data["รหัสพนักงาน"]) {
-                                        let q = supabaseClient.from('advance_requests').update(updateData).eq('emp_id', data["รหัสพนักงาน"]);
-                                        if (data["วันที่เบิก"]) q = q.eq('request_date', data["วันที่เบิก"]);
-                                        const { error } = await q;
-                                        upErr = error;
-                                        if (!upErr) sbOk = true;
-                                    }
-
-                                    // Fallback if column approved_by or approved_at does not exist in Supabase
-                                    if (upErr && (updateData.approved_by || updateData.approved_at)) {
-                                        console.warn('[adminDecision single advance direct update fallback without approved_by column]', upErr);
-                                        delete updateData.approved_by;
-                                        delete updateData.approved_at;
-                                        const approverNote = approvedBy ? `[อนุมัติโดย: ${approvedBy}]` : '';
-                                        updateData.notes = note ? (approverNote ? `${approverNote} ${note}` : note) : approverNote;
-                                        if (advanceId) {
-                                            const { error: retryErr } = await supabaseClient.from('advance_requests').update(updateData).eq('id', advanceId);
-                                            if (!retryErr) sbOk = true;
-                                        } else if (data["รหัสพนักงาน"]) {
-                                            let q = supabaseClient.from('advance_requests').update(updateData).eq('emp_id', data["รหัสพนักงาน"]);
-                                            if (data["วันที่เบิก"]) q = q.eq('request_date', data["วันที่เบิก"]);
-                                            const { error: retryErr } = await q;
-                                            if (!retryErr) sbOk = true;
-                                        }
-                                    }
-
-                                    if (sbOk) {
-                                        // ⚡ Optimistic UI: ปิด modal และลบแถวออกจากหน้าจอทันที (<100ms) ไม่ต้องรอ GAS roundtrip
-                                        hideApprovalProcessingOverlay();
-                                        showToast(`✅ พิจารณาคำร้องเสร็จสิ้น`, "success");
-                                        const rowKey = adminCurrentDecisionData?.rowKey || getApprovalRowKey(type, data);
-                                        closeDecisionModal();
-                                        removeApprovalPendingRow(type, rowKey);
-                                        updateApprovalStatCards();
-                                        if (typeof renderAdminDashboardPending === 'function') renderAdminDashboardPending();
-                                        if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
-                                        if (typeof RealtimeSyncManager !== 'undefined' && RealtimeSyncManager.broadcast) {
-                                            RealtimeSyncManager.broadcast('advance_requests', 'UPDATE', { status: approvedStatus });
-                                        }
-
-                                        // ⚡ Background GAS Notification: ส่ง audit log และ LINE แจ้งเตือนแบบ background
-                                        fetchWithTimeout(url, {
-                                            method: "POST",
-                                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                                            body: JSON.stringify(payload),
-                                            timeout: 60000
-                                        }).catch(err => console.warn('[adminDecision single advance background GAS notify error]', err));
-
-                                        return;
-                                    }
-                                } catch (sbAdvErr) {
-                                    console.warn('[adminDecision single advance direct update error]', sbAdvErr);
-                                }
-                            }
 
                             console.log('[adminDecision] payload:', payload);
                             const response = await fetchWithTimeout(url, {
@@ -27837,46 +27704,6 @@ async function loadAdminEmployees() {
                             console.log('[adminDecision] response:', response);
                             const handleApprovalSuccess = async () => {
                                 hideApprovalProcessingOverlay();
-                                // ⚡ Direct Supabase Sync for advance
-                                if (type === 'advance' && supabaseClient) {
-                                    try {
-                                        const updateData = {
-                                            status: approvedStatus,
-                                            updated_at: new Date().toISOString()
-                                        };
-                                        if (approvedBy) updateData.approved_by = approvedBy;
-                                        if (approvedStatus === 'อนุมัติแล้ว' || approvedStatus === 'Approved') {
-                                            updateData.approved_at = getTodayDateString();
-                                        }
-                                        if (note) updateData.notes = note;
-                                        const advanceId = data.id || data["id"];
-                                        let upErr = null;
-                                        if (advanceId) {
-                                            const { error } = await supabaseClient.from('advance_requests').update(updateData).eq('id', advanceId);
-                                            upErr = error;
-                                        } else if (data["รหัสพนักงาน"]) {
-                                            let q = supabaseClient.from('advance_requests').update(updateData).eq('emp_id', data["รหัสพนักงาน"]);
-                                            if (data["วันที่เบิก"]) q = q.eq('request_date', data["วันที่เบิก"]);
-                                            const { error } = await q;
-                                            upErr = error;
-                                        }
-                                        if (upErr && (updateData.approved_by || updateData.approved_at)) {
-                                            delete updateData.approved_by;
-                                            delete updateData.approved_at;
-                                            const approverNote = approvedBy ? `[อนุมัติโดย: ${approvedBy}]` : '';
-                                            updateData.notes = note ? (approverNote ? `${approverNote} ${note}` : note) : approverNote;
-                                            if (advanceId) {
-                                                await supabaseClient.from('advance_requests').update(updateData).eq('id', advanceId);
-                                            } else if (data["รหัสพนักงาน"]) {
-                                                let q = supabaseClient.from('advance_requests').update(updateData).eq('emp_id', data["รหัสพนักงาน"]);
-                                                if (data["วันที่เบิก"]) q = q.eq('request_date', data["วันที่เบิก"]);
-                                                await q;
-                                            }
-                                        }
-                                    } catch (sbAdvErr) {
-                                        console.warn('[adminDecision single advance direct update error in handleApprovalSuccess]', sbAdvErr);
-                                    }
-                                }
                                 // ⚡ Direct Supabase Sync: ถ้าเป็นการอนุมัติคำขอแก้เวลา ให้อัปเดต time_records ทันที
                                 if (false && type === 'correction' && (approvedStatus === 'อนุมัติแล้ว' || approvedStatus === 'Approved') && supabaseClient) {
                                     try {
@@ -27958,14 +27785,14 @@ async function loadAdminEmployees() {
                         } catch (err) {
                             hideApprovalProcessingOverlay();
                             console.error('[adminDecision] Error:', err);
-                            // ⚡ Timeout/AbortError: backend อาจสำเร็จแล้ว → refresh data
+                            // Timeout does not confirm whether the server committed the decision.
                             if (err.name === 'AbortError' || (err.message && err.message.includes('timeout'))) {
                                 showToast("⏳ คำขอใช้เวลานาน กำลังตรวจสอบสถานะ…", "info");
                                 await new Promise(r => setTimeout(r, 2000));
                                 await loadAdminApprovals();
                                 updateApprovalStatCards();
                                 closeDecisionModal();
-                                showToast("✅ ข้อมูลได้รับการอัปเดตแล้ว", "success");
+                                showToast("⏳ ยังยืนยันผลไม่ได้ กรุณาตรวจสอบสถานะรายการก่อนทำซ้ำ", "warning");
                             } else {
                                 showToast(`❌ เกิดข้อผิดพลาด: ${err.message || err}`, "error");
                                 await loadAdminApprovals();
