@@ -1,11 +1,12 @@
-const CACHE_VERSION = 'hrbtc-pwa-v4';
+const CACHE_VERSION = 'hrbtc-pwa-v5';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/config.js',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
-  '/icons/icon-512.png'
+  '/icons/icon-512.png',
+  '/icons/badge-96.png'
 ];
 
 function createOfflineNavigationResponse() {
@@ -48,7 +49,7 @@ self.addEventListener('push', function (event) {
   event.waitUntil(self.registration.showNotification(payload.title || 'HRBTC', {
     body: payload.body || 'มีการแจ้งเตือนใหม่',
     icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
+    badge: '/icons/badge-96.png',
     data: payload.data || { url: '/' },
     tag: payload.tag || 'hrbtc-notification',
     renotify: true
