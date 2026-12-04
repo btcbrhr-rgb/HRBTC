@@ -53,17 +53,28 @@ self.addEventListener('push', function (event) {
     payload = { title: 'HRBTC', body: 'มีการแจ้งเตือนใหม่' };
   }
 
+  var notifTitle = String(payload.title || 'HRBTC').trim() || 'HRBTC';
+  var notifBody = String(payload.body || 'มีการแจ้งเตือนใหม่').trim() || 'มีการแจ้งเตือนใหม่';
+  var notifData = payload.data || { url: '/index.html?mode=employee&hrbtc_page=home' };
+  var notifTag = payload.tag || 'hrbtc-notification';
+
   event.waitUntil(
     Promise.all([
-      self.registration.showNotification(payload.title || 'HRBTC', {
-        body: payload.body || 'มีการแจ้งเตือนใหม่',
+      self.registration.showNotification(notifTitle, {
+        body: notifBody,
         icon: '/icons/icon-192.png',
         badge: '/icons/badge-96.png',
-        data: payload.data || { url: '/' },
-        tag: payload.tag || 'hrbtc-notification',
+        data: notifData,
+        tag: notifTag,
         vibrate: [200, 100, 200],
         timestamp: Date.now(),
         renotify: true
+      }).catch(function () {
+        return self.registration.showNotification(notifTitle, {
+          body: notifBody,
+          data: notifData,
+          tag: notifTag
+        });
       }),
       clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
         clientList.forEach(function (client) {
@@ -120,6 +131,8 @@ self.addEventListener('notificationclick', function (event) {
               });
             } catch (e) {}
             return focusedClient || client;
+          }).catch(function () {
+            if (clients.openWindow) return clients.openWindow(resolvedTarget.href);
           });
         }
       }

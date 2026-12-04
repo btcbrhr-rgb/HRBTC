@@ -13292,14 +13292,21 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     const savedMode = sessionStorage.getItem("is_admin_mode");
                     const savedAdminMode = savedMode === "true";
                     const routeState = new URLSearchParams(window.location.search);
+                    const hasPushDeepLink = Boolean(
+                        routeState.get("open_notifications") === "1" ||
+                        /^\d+$/.test((routeState.get("push_queue_id") || "").trim()) ||
+                        (routeState.get("mode") === "employee" && routeState.get("hrbtc_page"))
+                    );
                     const savedAdminTab = routeState.get("hrbtc_admin_tab") || sessionStorage.getItem("admin_active_tab");
                     const savedActivePage = routeState.get("hrbtc_page") || sessionStorage.getItem("active_page");
                     const requestedAppMode = savedMode === "true"
-                        ? "admin"
+                        ? (hasPushDeepLink ? "employee" : "admin")
                         : savedMode === "false"
                             ? "employee"
-                            : (sessionStorage.getItem("hrbtc_app_mode") ||
-                                new URLSearchParams(window.location.search).get("mode"));
+                            : (hasPushDeepLink
+                                ? "employee"
+                                : (sessionStorage.getItem("hrbtc_app_mode") ||
+                                    new URLSearchParams(window.location.search).get("mode")));
 
                     const isAdminEmpId = (savedEmpId || currentEmployeeId || (employeeData && employeeData["รหัสพนักงาน"]) || "").toString().trim().toLowerCase() === 'admin';
                     const shouldEnterAdmin = requestedAppMode === "employee"
@@ -13560,6 +13567,14 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 } catch(e) {}
 
                 // 🧹 ล้างข้อมูลในหน่วยความจำ
+                if (typeof closeNotificationCenter === 'function') closeNotificationCenter();
+                _pushInboxItems = [];
+                _pushInboxLoadedAt = 0;
+                _pushInboxEmpId = '';
+                _unreadInboxCount = 0;
+                _unreadReminderCount = 0;
+                _employeeNotifPrefs = null;
+                if (typeof updateNotificationBellBadge === 'function') updateNotificationBellBadge();
                 updateAppIconBadge(0);
                 isLoggedIn = false;
                 isAdminMode = false;
@@ -14430,18 +14445,25 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 const userRole = (employeeData && (employeeData["สิทธิ์การใช้งาน"] || employeeData.role) || "").toString().trim();
                 const isAdminEmpId = (empId || currentEmployeeId || (employeeData && employeeData["รหัสพนักงาน"]) || "").toString().trim().toLowerCase() === 'admin';
                 const routeState = new URLSearchParams(window.location.search);
-                const targetPage = deepLinkTargetPage || (isAdminEmpId ? null :
+                const hasPushDeepLink = Boolean(
+                    routeState.get("open_notifications") === "1" ||
+                    /^\d+$/.test((routeState.get("push_queue_id") || "").trim()) ||
+                    (routeState.get("mode") === "employee" && routeState.get("hrbtc_page"))
+                );
+                const targetPage = deepLinkTargetPage || (isAdminEmpId && !hasPushDeepLink ? null :
                     (routeState.get("hrbtc_page") || sessionStorage.getItem("active_page") || "home"));
                 const savedMode = sessionStorage.getItem("is_admin_mode");
                 const requestedAppMode = savedMode === "true"
-                    ? "admin"
+                    ? (hasPushDeepLink ? "employee" : "admin")
                     : savedMode === "false"
                         ? "employee"
-                        : (sessionStorage.getItem("hrbtc_app_mode") ||
-                            new URLSearchParams(window.location.search).get("mode"));
+                        : (hasPushDeepLink
+                            ? "employee"
+                            : (sessionStorage.getItem("hrbtc_app_mode") ||
+                                new URLSearchParams(window.location.search).get("mode")));
                 const hasAdminRole = typeof isAdminRole === 'function' && isAdminRole(userRole);
                 const hasManagerRole = typeof isManagerRole === 'function' && isManagerRole(userRole);
-                if (!deepLinkTargetPage && (
+                if (!deepLinkTargetPage && !hasPushDeepLink && (
                     (requestedAppMode === "admin" && (isAdminEmpId || hasAdminRole || hasManagerRole)) ||
                     (isAdminEmpId && requestedAppMode !== "employee")
                 )) {
@@ -15638,27 +15660,26 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 return _pushInboxItems;
             }
 
-            function handleIncomingPushDeepLinkParams() {
+            async function handleIncomingPushDeepLinkParams() {
                 try {
                     const url = new URL(window.location.href);
                     const queueId = url.searchParams.get('push_queue_id');
                     const openNotifications = url.searchParams.get('open_notifications');
                     let changed = false;
+                    let markPromise = null;
 
                     if (queueId && /^\d+$/.test(String(queueId).trim())) {
                         const idKey = markSinglePushIdReadLocally(queueId);
                         if (idKey) {
                             renderUnifiedNotificationFeed();
-                            syncMarkPushIdsServer([Number(idKey)], false);
-                        }
-                        if (typeof loadPushInboxNotifications === 'function') {
-                            loadPushInboxNotifications(true).catch(() => {});
+                            markPromise = syncMarkPushIdsServer([Number(idKey)], false);
                         }
                         url.searchParams.delete('push_queue_id');
                         changed = true;
                     }
 
                     if (openNotifications === '1' || openNotifications === 'true') {
+                        _notificationFilterTab = 'all';
                         if (typeof showNotificationCenter === 'function') {
                             setTimeout(() => showNotificationCenter(), 120);
                         }
@@ -15668,6 +15689,12 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                     if (changed) {
                         window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+                    }
+                    if (markPromise) {
+                        await markPromise;
+                        if (typeof loadPushInboxNotifications === 'function') {
+                            loadPushInboxNotifications(true).catch(() => {});
+                        }
                     }
                 } catch (err) {
                     console.warn('[Notifications] Could not process push deep link params:', err);
@@ -15748,22 +15775,48 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         return;
                     }
                     if (msg.type === 'HRBTC_PUSH_CLICKED') {
-                        if (msg.queueId) {
-                            const idKey = markSinglePushIdReadLocally(msg.queueId);
-                            if (idKey) {
-                                renderUnifiedNotificationFeed();
-                                syncMarkPushIdsServer([Number(idKey)], false);
-                            }
+                        const allowedPages = ['home', 'calendar', 'attendance', 'leave', 'advance', 'payslip', 'announcements', 'profile'];
+                        const targetPage = msg.page && allowedPages.includes(String(msg.page)) ? String(msg.page) : '';
+                        if (!isLoggedIn) {
+                            try {
+                                const url = new URL(window.location.href);
+                                url.searchParams.set('mode', 'employee');
+                                if (targetPage) {
+                                    url.searchParams.set('hrbtc_page', targetPage);
+                                    deepLinkTargetPage = targetPage;
+                                }
+                                if (msg.queueId) url.searchParams.set('push_queue_id', String(msg.queueId));
+                                if (msg.openNotifications) url.searchParams.set('open_notifications', '1');
+                                window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+                            } catch (_) {}
+                            return;
                         }
-                        loadPushInboxNotifications(true).catch(() => {});
+                        if (typeof isAdminMode !== 'undefined' && isAdminMode) {
+                            isAdminMode = false;
+                            try {
+                                sessionStorage.setItem('is_admin_mode', 'false');
+                                sessionStorage.setItem('hrbtc_app_mode', 'employee');
+                            } catch (_) {}
+                            const adminContainer = document.getElementById('admin-app');
+                            const appContainer = document.getElementById('app');
+                            if (adminContainer) adminContainer.classList.add('hidden');
+                            if (appContainer) appContainer.classList.remove('hidden');
+                        }
+                        const idKey = msg.queueId ? markSinglePushIdReadLocally(msg.queueId) : '';
+                        if (idKey) {
+                            renderUnifiedNotificationFeed();
+                            syncMarkPushIdsServer([Number(idKey)], false).then(() => {
+                                loadPushInboxNotifications(true).catch(() => {});
+                            });
+                        } else {
+                            loadPushInboxNotifications(true).catch(() => {});
+                        }
                         if (msg.openNotifications) {
+                            _notificationFilterTab = 'all';
                             if (typeof showNotificationCenter === 'function') showNotificationCenter();
-                        } else if (msg.page) {
-                            const allowedPages = ['home', 'calendar', 'attendance', 'leave', 'advance', 'payslip', 'announcements', 'profile'];
-                            if (allowedPages.includes(String(msg.page))) {
-                                closeNotificationCenter();
-                                if (typeof navigateTo === 'function') navigateTo(String(msg.page));
-                            }
+                        } else if (targetPage) {
+                            closeNotificationCenter();
+                            if (typeof navigateTo === 'function') navigateTo(targetPage);
                         }
                     }
                 });
