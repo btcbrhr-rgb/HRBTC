@@ -201,7 +201,7 @@
 
             if ('serviceWorker' in navigator) {
                 window.addEventListener('load', function () {
-                    navigator.serviceWorker.register('/sw.js', { scope: '/' })
+                    navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
                         .catch(function (error) {
                             console.warn('[PWA] Service worker registration failed:', error);
                         });
@@ -2347,6 +2347,17 @@
                             <p class="text-xs uppercase tracking-[0.2em] text-slate-400 font-semibold">รอบบัญชีที่แสดง
                             </p>
                             <p id="notification-cycle-range" class="mt-2 text-sm font-semibold text-slate-900">...</p>
+                        </div>
+                        <div id="notification-inbox-section">
+                            <div class="flex items-center justify-between gap-3 mb-3">
+                                <p class="text-xs uppercase tracking-[0.2em] text-slate-400 font-semibold">
+                                    รายการแจ้งเตือนล่าสุด</p>
+                                <button type="button" id="notification-mark-all-read-btn" onclick="markAllNotificationsRead()"
+                                    class="hidden min-h-8 rounded-lg px-2 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-50">
+                                    อ่านทั้งหมดแล้ว
+                                </button>
+                            </div>
+                            <div id="notification-inbox-list" class="space-y-2.5"></div>
                         </div>
                         <div>
                             <div class="flex items-center justify-between gap-3 mb-3">
@@ -13662,6 +13673,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 // โหลดข้อมูลแจ้งเตือนและประกาศ
                 try { if (typeof displayMonthlyReminders === 'function') displayMonthlyReminders(); } catch(e) {}
                 try { if (typeof displayAnnouncements === 'function') displayAnnouncements(); } catch(e) {}
+                if (typeof loadPushInboxNotifications === 'function') {
+                    loadPushInboxNotifications(true).catch(err => console.warn('[Notifications] Inbox refresh failed:', err));
+                }
                 if (typeof refreshPushSubscriptionUI === 'function') {
                     refreshPushSubscriptionUI().catch(error => {
                         console.error('[PWA Push] Subscription status refresh failed:', error);
@@ -14689,6 +14703,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         // ✅ ข้อมูลหลักพร้อม → render หน้าหลักทันที (สถิติ/ปฏิทิน/กิจกรรม/สถานะวันนี้)
                         _sectionReady.primary = true;
                         renderPrimaryViews();
+                        if (typeof loadPushInboxNotifications === 'function') {
+                            loadPushInboxNotifications().catch(() => {});
+                        }
                         if (_sectionErrors.primary || _sectionErrors.timeRecords || _sectionErrors.recentTimeRecords) displayActivitiesList();
                         if (primaryFailures.length) {
                             displayMonthlyReminders();
@@ -15156,6 +15173,200 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
             }
 
+            let _pushInboxItems = [];
+            let _pushInboxLoadedAt = 0;
+            let _pushInboxEmpId = '';
+            let _unreadInboxCount = 0;
+            let _unreadReminderCount = 0;
+
+            function getPushInboxReadMap() {
+                const readState = getNotificationReadState();
+                return (readState && typeof readState.pushReads === 'object' && readState.pushReads)
+                    ? readState.pushReads
+                    : {};
+            }
+
+            function isPushInboxItemUnread(item) {
+                if (!item || !item.id || !String(currentEmployeeId || '').trim()) return false;
+                const readMap = getPushInboxReadMap();
+                return !readMap[String(item.id)];
+            }
+
+            function updateNotificationBellBadge() {
+                const totalUnread = (Number(_unreadInboxCount) || 0) + (Number(_unreadReminderCount) || 0);
+                const bellBadge = document.getElementById("bell-badge");
+                const bellButton = document.getElementById('notification-bell-button');
+                if (bellBadge) {
+                    if (totalUnread > 0) {
+                        bellBadge.textContent = totalUnread > 99 ? '99+' : String(totalUnread);
+                        bellBadge.classList.remove("hidden");
+                    } else {
+                        bellBadge.classList.add("hidden");
+                        bellBadge.textContent = "";
+                    }
+                }
+                if (bellButton) bellButton.dataset.unreadCount = String(totalUnread);
+                const markAllBtn = document.getElementById('notification-mark-all-read-btn');
+                if (markAllBtn) markAllBtn.classList.toggle('hidden', totalUnread === 0);
+                updateNotificationBellAccessibility();
+                updateAppIconBadge(totalUnread);
+            }
+
+            function getPushInboxTargetPage(tag) {
+                const t = String(tag || '').toLowerCase();
+                if (t.startsWith('leave-')) return 'leave';
+                if (t.startsWith('advance-')) return 'advance';
+                if (t.startsWith('payslip-')) return 'payslip';
+                if (t.startsWith('announcement-')) return 'announcements';
+                if (t.startsWith('attendance-') || t.startsWith('import-time-') || t.startsWith('correction-')) return 'calendar';
+                return '';
+            }
+
+            function formatPushInboxTime(isoStr) {
+                if (!isoStr) return '';
+                try {
+                    const d = new Date(isoStr);
+                    if (isNaN(d.getTime())) return '';
+                    return d.toLocaleString('th-TH', {
+                        day: 'numeric',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit'
+                    });
+                } catch (_) {
+                    return '';
+                }
+            }
+
+            function renderPushInboxList() {
+                const listEl = document.getElementById('notification-inbox-list');
+                const items = Array.isArray(_pushInboxItems) ? _pushInboxItems : [];
+                let unread = 0;
+                items.forEach(item => {
+                    if (isPushInboxItemUnread(item)) unread++;
+                });
+                _unreadInboxCount = unread;
+
+                if (listEl) {
+                    if (!items.length) {
+                        listEl.innerHTML = '<div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center text-xs text-slate-400">ยังไม่มีรายการแจ้งเตือน</div>';
+                    } else {
+                        listEl.innerHTML = items.map(item => {
+                            const itemUnread = isPushInboxItemUnread(item);
+                            const title = escapeHtml(item.title || 'HRBTC');
+                            const body = escapeHtml(item.body || '');
+                            const timeLabel = escapeHtml(formatPushInboxTime(item.sent_at || item.created_at));
+                            const cardStyle = itemUnread
+                                ? 'border-blue-300 bg-blue-50/90 ring-1 ring-blue-200 hover:bg-blue-100/70'
+                                : 'border-slate-200 bg-white hover:bg-slate-50';
+                            const statusPill = itemUnread
+                                ? '<span class="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[9px] font-bold text-white"><span class="h-1.5 w-1.5 rounded-full bg-white"></span>ยังไม่อ่าน</span>'
+                                : '<span class="text-[10px] font-medium text-slate-400">อ่านแล้ว</span>';
+                            const targetPage = getPushInboxTargetPage(item.tag);
+                            const actionHint = targetPage
+                                ? '<span class="text-[10px] font-semibold text-blue-700">เปิดดู <i class="fa-solid fa-chevron-right text-[9px]" aria-hidden="true"></i></span>'
+                                : (itemUnread ? '<span class="text-[10px] font-semibold text-blue-700">แตะเพื่อทำเครื่องหมายอ่านแล้ว</span>' : '');
+                            return `<button type="button" onclick="handlePushInboxItemClick('${escapeHtml(String(item.id))}')"
+                                class="w-full rounded-xl border ${cardStyle} p-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
+                                <div class="flex items-start justify-between gap-2">
+                                    <p class="text-xs ${itemUnread ? 'font-bold text-slate-900' : 'font-semibold text-slate-700'}">${title}</p>
+                                    ${statusPill}
+                                </div>
+                                ${body ? `<p class="mt-1 text-xs leading-relaxed ${itemUnread ? 'text-slate-700 font-medium' : 'text-slate-500'}">${body}</p>` : ''}
+                                <div class="mt-2 flex items-center justify-between gap-2">
+                                    <span class="text-[10px] text-slate-400">${timeLabel}</span>
+                                    ${actionHint}
+                                </div>
+                            </button>`;
+                        }).join('');
+                    }
+                }
+                updateNotificationBellBadge();
+            }
+
+            function handlePushInboxItemClick(itemId) {
+                const idKey = String(itemId || '').trim();
+                if (!idKey) return;
+                const readState = getNotificationReadState();
+                const pushReads = (readState.pushReads && typeof readState.pushReads === 'object')
+                    ? Object.assign({}, readState.pushReads)
+                    : {};
+                pushReads[idKey] = true;
+                readState.pushReads = pushReads;
+                saveNotificationReadState(readState);
+                renderPushInboxList();
+
+                const item = (_pushInboxItems || []).find(row => String(row.id) === idKey);
+                const targetPage = item ? getPushInboxTargetPage(item.tag) : '';
+                if (targetPage) {
+                    closeNotificationCenter();
+                    navigateTo(targetPage);
+                }
+            }
+
+            function markAllNotificationsRead() {
+                const readState = getNotificationReadState();
+                const pushReads = (readState.pushReads && typeof readState.pushReads === 'object')
+                    ? Object.assign({}, readState.pushReads)
+                    : {};
+                (_pushInboxItems || []).forEach(item => {
+                    if (item && item.id) pushReads[String(item.id)] = true;
+                });
+                readState.pushReads = pushReads;
+                saveNotificationReadState(readState);
+
+                const fingerprints = window.__notificationReminderFingerprints || {};
+                Object.keys(fingerprints).forEach(key => {
+                    markNotificationRead(key);
+                });
+
+                renderPushInboxList();
+                displayMonthlyReminders();
+            }
+
+            async function loadPushInboxNotifications(force = false) {
+                if (!isLoggedIn || !currentEmployeeId || !sessionToken) return _pushInboxItems;
+                const empKey = String(currentEmployeeId).trim().toUpperCase();
+                if (_pushInboxEmpId && _pushInboxEmpId !== empKey) {
+                    _pushInboxItems = [];
+                    _pushInboxLoadedAt = 0;
+                }
+                _pushInboxEmpId = empKey;
+                const now = Date.now();
+                if (!force && _pushInboxLoadedAt && (now - _pushInboxLoadedAt) < 10000) {
+                    renderPushInboxList();
+                    return _pushInboxItems;
+                }
+                const listEl = document.getElementById('notification-inbox-list');
+                if (listEl && !_pushInboxItems.length) {
+                    listEl.innerHTML = '<div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center text-xs text-slate-400">กำลังโหลดรายการแจ้งเตือน…</div>';
+                }
+                try {
+                    const result = await postAction('mobilePushSubscriptions', { operation: 'inbox' }, { skipPerf: true });
+                    if (result && result.status === 'success' && Array.isArray(result.data)) {
+                        _pushInboxItems = result.data;
+                        _pushInboxLoadedAt = Date.now();
+                    }
+                } catch (err) {
+                    console.warn('[Notifications] Could not load push inbox:', err);
+                }
+                renderPushInboxList();
+                return _pushInboxItems;
+            }
+
+            if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.addEventListener('message', function (event) {
+                    if (event && event.data && event.data.type === 'HRBTC_PUSH_RECEIVED') {
+                        loadPushInboxNotifications(true).catch(() => {});
+                    }
+                });
+            }
+            window.addEventListener('focus', function () {
+                if (typeof isLoggedIn !== 'undefined' && isLoggedIn && typeof loadPushInboxNotifications === 'function') {
+                    loadPushInboxNotifications(false).catch(() => {});
+                }
+            });
+
             function openNotificationTarget(targetPage, notificationKey) {
                 const allowedPages = ['home', 'attendance', 'calendar', 'leave', 'advance', 'payslip', 'announcements'];
                 if (!allowedPages.includes(targetPage)) {
@@ -15490,18 +15701,20 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     const badge = reminder.badge
                         ? `<span class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-rose-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">${escapeHtml(reminder.badge)}</span>`
                         : '';
-                    const cardClass = compact
-                        ? 'rounded-xl border border-slate-200 p-3 bg-slate-50'
-                        : 'rounded-2xl border border-slate-200 p-4 bg-white shadow-sm';
-                    const unreadClass = reminder.isUnread ? ' ring-1 ring-blue-200' : '';
+                    const cardClass = reminder.isUnread
+                        ? 'rounded-xl border border-blue-300 bg-blue-50/90 p-3 ring-1 ring-blue-200'
+                        : (compact
+                            ? 'rounded-xl border border-slate-200 p-3 bg-white'
+                            : 'rounded-2xl border border-slate-200 p-4 bg-white shadow-sm');
+                    const unreadClass = '';
                     const content = `
                         <div class="flex items-start gap-3">
                             <div class="${compact ? 'w-8 h-8 rounded-xl' : 'w-10 h-10 rounded-2xl'} ${reminder.color} flex shrink-0 items-center justify-center text-lg relative">
                                 <i class="fa-solid ${reminder.icon}" aria-hidden="true"></i>${badge}
                             </div>
                             <div class="min-w-0 flex-1">
-                                <p class="text-xs text-slate-500 uppercase tracking-[0.12em] font-semibold">${title}${reminder.isUnread ? '<span class="ml-1 rounded-full bg-blue-100 px-1.5 py-0.5 text-[9px] text-blue-700 normal-case tracking-normal">ยังไม่เปิด</span>' : ''}</p>
-                                <p class="text-sm font-semibold text-slate-800 mt-1 leading-snug">${description}</p>
+                                <p class="text-xs text-slate-500 uppercase tracking-[0.12em] font-semibold">${title}${reminder.isUnread ? '<span class="ml-1.5 inline-flex items-center rounded-full bg-blue-600 px-2 py-0.5 text-[9px] font-bold text-white normal-case tracking-normal">ยังไม่อ่าน</span>' : ''}</p>
+                                <p class="text-sm font-semibold ${reminder.isUnread ? 'text-slate-900' : 'text-slate-700'} mt-1 leading-snug">${description}</p>
                             </div>
                         </div>`;
                     if (!reminder.actionPage) return `<div class="${cardClass}">${content}</div>`;
@@ -15532,21 +15745,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     announcementPageContainer.innerHTML = html;
                 }
 
-                const alertCount = unreadReminders.length;
-                const bellBadge = document.getElementById("bell-badge");
-                const bellButton = document.getElementById('notification-bell-button');
-                if (bellBadge) {
-                    if (alertCount > 0) {
-                        bellBadge.textContent = alertCount > 99 ? '99+' : String(alertCount);
-                        bellBadge.classList.remove("hidden");
-                    } else {
-                        bellBadge.classList.add("hidden");
-                        bellBadge.textContent = "";
-                    }
+                _unreadReminderCount = unreadReminders.length;
+                if (typeof updateNotificationBellBadge === 'function') {
+                    updateNotificationBellBadge();
                 }
-                if (bellButton) bellButton.dataset.unreadCount = String(alertCount);
-                updateNotificationBellAccessibility();
-                updateAppIconBadge(alertCount);
             }
 
             function getDaysUntil(dateString) {

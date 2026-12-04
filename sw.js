@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'hrbtc-pwa-v5';
+const CACHE_VERSION = 'hrbtc-pwa-v7';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -46,14 +46,27 @@ self.addEventListener('push', function (event) {
     payload = { title: 'HRBTC', body: 'มีการแจ้งเตือนใหม่' };
   }
 
-  event.waitUntil(self.registration.showNotification(payload.title || 'HRBTC', {
-    body: payload.body || 'มีการแจ้งเตือนใหม่',
-    icon: '/icons/icon-192.png',
-    badge: '/icons/badge-96.png',
-    data: payload.data || { url: '/' },
-    tag: payload.tag || 'hrbtc-notification',
-    renotify: true
-  }));
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(payload.title || 'HRBTC', {
+        body: payload.body || 'มีการแจ้งเตือนใหม่',
+        icon: '/icons/icon-192.png',
+        badge: '/icons/badge-96.png',
+        data: payload.data || { url: '/' },
+        tag: payload.tag || 'hrbtc-notification',
+        vibrate: [200, 100, 200],
+        timestamp: Date.now(),
+        renotify: true
+      }),
+      clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
+        clientList.forEach(function (client) {
+          try {
+            client.postMessage({ type: 'HRBTC_PUSH_RECEIVED', tag: payload.tag || '' });
+          } catch (e) {}
+        });
+      })
+    ])
+  );
 });
 
 self.addEventListener('notificationclick', function (event) {

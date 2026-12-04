@@ -321,7 +321,10 @@ serve(async (req) => {
             p256dh: subscription.p256dh,
             auth: subscription.auth,
           },
-        }, message);
+        }, message, {
+          TTL: 86400,
+          urgency: 'high',
+        });
         sent++;
       } catch (sendError: any) {
         failed++;
