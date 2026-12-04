@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'hrbtc-pwa-v2';
+const CACHE_VERSION = 'hrbtc-pwa-v3';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -112,9 +112,11 @@ self.addEventListener('fetch', function (event) {
         }
         return response;
       }).catch(function () {
-        return cached;
+        return cached || Response.error();
       });
       return cached || network;
+    }).catch(function () {
+      return Response.error();
     })
   );
 });
