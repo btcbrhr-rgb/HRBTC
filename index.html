@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <!-- สีของแถบเบราว์เซอร์มือถือให้ตรงธีมหลักของระบบ -->
     <meta name="theme-color" content="#0E3A5D">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="HRBTC">
@@ -13872,7 +13873,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
             }
 
+            let _pushToggleInFlight = false;
+
             async function togglePushSubscription() {
+                if (_pushToggleInFlight) return;
                 if (!window.HRBTC_PWA.isMobilePwaApp()) {
                     showToast('สมัครรับ Push ได้จากแอป HRBTC ที่ติดตั้งบนมือถือเท่านั้น', 'warning');
                     return;
@@ -13883,20 +13887,17 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
 
                 const vapidKey = getPushVapidPublicKey();
-                if (!vapidKey) {
-                    showToast('ยังไม่ได้ตั้งค่า VAPID Public Key', 'warning');
-                    return;
-                }
+                const toggleButton = document.getElementById('push-subscription-button');
+                const optInButton = document.getElementById('push-optin-enable-button');
+                _pushToggleInFlight = true;
+                if (toggleButton) toggleButton.disabled = true;
+                if (optInButton) optInButton.disabled = true;
 
                 try {
-                    const permissionRequest = Notification.permission === 'default'
-                        ? Notification.requestPermission()
-                        : Promise.resolve(Notification.permission);
                     const registration = await navigator.serviceWorker.ready;
                     let subscription = await registration.pushManager.getSubscription();
 
                     if (subscription) {
-                        await subscription.unsubscribe();
                         const result = await postAction('mobilePushSubscriptions', {
                             operation: 'deactivate',
                             endpoint: subscription.endpoint
@@ -13910,12 +13911,20 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         )) {
                             throw new Error('Supabase still reports this device subscription as active');
                         }
+                        await subscription.unsubscribe();
                         showToast('ปิดการแจ้งเตือนบนอุปกรณ์แล้ว', 'success');
                         await refreshPushSubscriptionUI();
                         return;
                     }
 
-                    const permission = await permissionRequest;
+                    if (!vapidKey) {
+                        showToast('ยังไม่ได้ตั้งค่า VAPID Public Key', 'warning');
+                        return;
+                    }
+
+                    const permission = Notification.permission === 'default'
+                        ? await Notification.requestPermission()
+                        : Notification.permission;
                     if (permission !== 'granted') {
                         if (permission === 'denied') {
                             const description = document.getElementById('push-optin-description');
@@ -13938,6 +13947,12 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 } catch (error) {
                     console.error('[PWA Push] subscription failed:', error);
                     showToast('ตั้งค่าการแจ้งเตือนไม่สำเร็จ: ' + String(error && error.message || error), 'error');
+                    if (typeof refreshPushSubscriptionUI === 'function') {
+                        refreshPushSubscriptionUI().catch(() => {});
+                    }
+                } finally {
+                    _pushToggleInFlight = false;
+                    if (optInButton) optInButton.disabled = false;
                 }
             }
 
@@ -14487,7 +14502,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                                 settingsRes.forEach(row => {
                                     const k = (row.key_name || '').trim();
                                     let v = (row.default_value || '').trim();
-                                    if (!k || !v) return;
+                                    if (!k || (!v && k !== 'pushVapidPublicKey')) return;
                                     if (v === 'true' || v === 'จริง') v = true;
                                     else if (v === 'false' || v === 'เท็จ') v = false;
                                     else if (/^-?\d+(\.\d+)?$/.test(v)) v = parseFloat(v);
@@ -14495,6 +14510,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                                 });
                                 systemSettings = Object.assign({}, systemSettings, merged);
                                     if (typeof initializeCompanyInfo === 'function') initializeCompanyInfo();
+                                    if (hint.includes('system_settings') && typeof refreshPushSubscriptionUI === 'function' && window.HRBTC_PWA?.isMobilePwaApp()) {
+                                        refreshPushSubscriptionUI().catch(() => {});
+                                    }
                             }
                         } catch (e) { console.warn('[loadAllData] settings load error:', e); }
 
@@ -33355,6 +33373,7 @@ ${slip.textSample}
                                             WEB_PUSH_HTTP_403: 'Push service ปฏิเสธ VAPID key หรือ applicationServerKey ของอุปกรณ์ไม่ตรง (HTTP 403)',
                                             WEB_PUSH_HTTP_404: 'อุปกรณ์ปลายทางไม่พบหรือ subscription หมดอายุ (HTTP 404)',
                                             WEB_PUSH_HTTP_410: 'subscription ของอุปกรณ์หมดอายุ (HTTP 410)',
+                                            PARTIAL_DELIVERY: 'ส่งได้บางอุปกรณ์ แต่อีกบางเครื่องของพนักงานคนเดียวกันส่งไม่สำเร็จ',
                                             WEB_PUSH_DELIVERY_FAILED: 'Push service ปฏิเสธการส่ง'
                                         };
                                         const failureReasons = Array.from(new Set(
@@ -33607,7 +33626,7 @@ ${slip.textSample}
                     for (const row of (data || [])) {
                         const key = String(row.key_name || '').trim();
                         const dbVal = String(row.default_value ?? '').trim();
-                        if (!key || dbVal === '') continue;
+                        if (!key || (dbVal === '' && key !== 'pushVapidPublicKey')) continue;
                         if (key === 'line_bot_status_mirror') {
                             try {
                                 const mirror = JSON.parse(row.active || '{}');

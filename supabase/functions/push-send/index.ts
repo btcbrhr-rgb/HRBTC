@@ -261,41 +261,46 @@ serve(async (req) => {
   let failed = 0;
   let attempted = 0;
   let deliveryErrorCode = '';
-  for (const subscription of subscriptions || []) {
-    attempted++;
-    try {
-      await webpush.sendNotification({
-        endpoint: subscription.endpoint,
-        keys: {
-          p256dh: subscription.p256dh,
-          auth: subscription.auth,
-        },
-      }, message);
-      sent++;
-    } catch (sendError: any) {
-      failed++;
-      const statusCode = sendError?.statusCode;
-      deliveryErrorCode = Number.isInteger(statusCode)
-        ? 'WEB_PUSH_HTTP_' + statusCode
-        : 'WEB_PUSH_DELIVERY_FAILED';
-      console.error('[push-send] Delivery failed:', {
-        queueId,
-        subscriptionId: subscription.id,
-        statusCode,
-      });
-      if (statusCode === 404 || statusCode === 410) {
-        const { error: deactivateError } = await supabase
-          .from('push_subscriptions')
-          .update({ active: false })
-          .eq('id', subscription.id);
-        if (deactivateError) {
-          console.error('[push-send] Could not deactivate expired subscription:', {
-            subscriptionId: subscription.id,
-            error: deactivateError.message,
-          });
+  const subscriptionList = subscriptions || [];
+  const batchSize = 10;
+  for (let i = 0; i < subscriptionList.length; i += batchSize) {
+    const batch = subscriptionList.slice(i, i + batchSize);
+    await Promise.allSettled(batch.map(async (subscription) => {
+      attempted++;
+      try {
+        await webpush.sendNotification({
+          endpoint: subscription.endpoint,
+          keys: {
+            p256dh: subscription.p256dh,
+            auth: subscription.auth,
+          },
+        }, message);
+        sent++;
+      } catch (sendError: any) {
+        failed++;
+        const statusCode = sendError?.statusCode;
+        deliveryErrorCode = Number.isInteger(statusCode)
+          ? 'WEB_PUSH_HTTP_' + statusCode
+          : 'WEB_PUSH_DELIVERY_FAILED';
+        console.error('[push-send] Delivery failed:', {
+          queueId,
+          subscriptionId: subscription.id,
+          statusCode,
+        });
+        if (statusCode === 404 || statusCode === 410) {
+          const { error: deactivateError } = await supabase
+            .from('push_subscriptions')
+            .update({ active: false })
+            .eq('id', subscription.id);
+          if (deactivateError) {
+            console.error('[push-send] Could not deactivate expired subscription:', {
+              subscriptionId: subscription.id,
+              error: deactivateError.message,
+            });
+          }
         }
       }
-    }
+    }));
   }
 
   const queueStatus = sent === 0 ? 'failed' : failed > 0 ? 'partial' : 'sent';

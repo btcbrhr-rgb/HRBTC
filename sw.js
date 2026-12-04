@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'hrbtc-pwa-v3';
+const CACHE_VERSION = 'hrbtc-pwa-v4';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -63,11 +63,26 @@ self.addEventListener('notificationclick', function (event) {
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
+      var resolvedTarget = new URL(targetUrl, self.location.origin);
+      var appShellPaths = ['/', '/index.html', '/employee.html'];
+      var targetIsAppShell = appShellPaths.indexOf(resolvedTarget.pathname) >= 0;
+
       for (var i = 0; i < clientList.length; i++) {
         var client = clientList[i];
-        if (client.url === targetUrl && 'focus' in client) return client.focus();
+        var clientOriginUrl = null;
+        try {
+          clientOriginUrl = new URL(client.url);
+        } catch (e) {
+          clientOriginUrl = null;
+        }
+        if (!clientOriginUrl || clientOriginUrl.origin !== resolvedTarget.origin) continue;
+        var clientMatchesTarget = clientOriginUrl.href === resolvedTarget.href ||
+          (targetIsAppShell && appShellPaths.indexOf(clientOriginUrl.pathname) >= 0);
+        if (clientMatchesTarget && 'focus' in client) {
+          return client.focus();
+        }
       }
-      if (clients.openWindow) return clients.openWindow(targetUrl);
+      if (clients.openWindow) return clients.openWindow(resolvedTarget.href);
     })
   );
 });
