@@ -24495,12 +24495,44 @@ async function loadAdminEmployees() {
                         day = parsed.getDate();
                     }
                 }
+                return getApprovalAccountingMonthYearFromParts(year, month, day);
+            }
+
+            function getApprovalAccountingMonthYearFromParts(year, month, day) {
                 if (year > 2400) year -= 543;
                 if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-
+                const date = new Date(year, month - 1, day);
+                if (date.getFullYear() !== year || date.getMonth() + 1 !== month || date.getDate() !== day) return null;
                 const startDay = parseInt(systemSettings?.billingCycleStartDay, 10) || 26;
                 const cycleEnd = new Date(year, month - 1 + (day >= startDay ? 1 : 0), 1);
                 return { month: cycleEnd.getMonth() + 1, year: cycleEnd.getFullYear() + 543 };
+            }
+
+            function getApprovalAccountingMonthYearFromDate(date) {
+                if (!(date instanceof Date) || Number.isNaN(date.getTime())) return null;
+                return getApprovalAccountingMonthYearFromParts(date.getFullYear(), date.getMonth() + 1, date.getDate());
+            }
+
+            function getApprovalAccountingMonthYearFromThaiLabel(value, monthNames) {
+                if (!value) return null;
+                const text = value.toString().trim();
+                for (let monthIndex = 0; monthIndex < monthNames.length; monthIndex++) {
+                    if (!text.includes(monthNames[monthIndex])) continue;
+                    const numericParts = text.match(/\d{2,4}/g) || [];
+                    const hasLeadingDay = /^\s*\d{1,2}(?:\s|[/-])/.test(text);
+                    const yearValue = hasLeadingDay
+                        ? (numericParts.length > 1 ? numericParts[numericParts.length - 1] : '')
+                        : (numericParts[0] || '');
+                    let year = yearValue ? parseInt(yearValue, 10) : new Date().getFullYear() + 543;
+                    if (year < 100) year += 2500;
+                    else if (year < 2400) year += 543;
+                    const dayMatch = text.match(/^\s*(\d{1,2})(?:\s|[/-])/);
+                    if (dayMatch) {
+                        return getApprovalAccountingMonthYearFromParts(year, monthIndex + 1, parseInt(dayMatch[1], 10));
+                    }
+                    return { month: monthIndex + 1, year };
+                }
+                return null;
             }
 
             let _adminAllLeaveRecords = [];
@@ -24532,23 +24564,10 @@ async function loadAdminEmployees() {
                 if (cycle) return cycle;
                 const ms = parseUniversalDateValue(dateVal);
                 if (ms > 0) {
-                    const d = new Date(ms);
-                    return {
-                        month: d.getMonth() + 1,
-                        year: d.getFullYear() + 543
-                    };
+                    return getApprovalAccountingMonthYearFromDate(new Date(ms));
                 }
 
-                for (let mi = 0; mi < 12; mi++) {
-                    if (dateVal.includes(THAI_MONTHS_SHORT_LEAVE[mi])) {
-                        let yMatch = dateVal.match(/\b(\d{2,4})\b/);
-                        let year = yMatch ? parseInt(yMatch[1], 10) : (new Date().getFullYear() + 543);
-                        if (year < 100) year += 2500;
-                        else if (year < 2400) year += 543;
-                        return { month: mi + 1, year };
-                    }
-                }
-                return null;
+                return getApprovalAccountingMonthYearFromThaiLabel(dateVal, THAI_MONTHS_SHORT_LEAVE);
             }
 
             // ══════════════════════════════════════════════════════════════
@@ -24568,23 +24587,10 @@ async function loadAdminEmployees() {
                 if (cycle) return cycle;
                 const ms = parseUniversalDateValue(dateVal);
                 if (ms > 0) {
-                    const d = new Date(ms);
-                    return {
-                        month: d.getMonth() + 1,
-                        year: d.getFullYear() + 543
-                    };
+                    return getApprovalAccountingMonthYearFromDate(new Date(ms));
                 }
 
-                for (let mi = 0; mi < 12; mi++) {
-                    if (dateVal.includes(THAI_MONTHS_SHORT_CORR[mi])) {
-                        let yMatch = dateVal.match(/\b(\d{2,4})\b/);
-                        let year = yMatch ? parseInt(yMatch[1], 10) : (new Date().getFullYear() + 543);
-                        if (year < 100) year += 2500;
-                        else if (year < 2400) year += 543;
-                        return { month: mi + 1, year };
-                    }
-                }
-                return null;
+                return getApprovalAccountingMonthYearFromThaiLabel(dateVal, THAI_MONTHS_SHORT_CORR);
             }
 
             // ══════════════════════════════════════════════════════════════
@@ -24601,25 +24607,24 @@ async function loadAdminEmployees() {
                 const dateStr = (req["วันที่เบิก"] || req["วันที่ส่งคำขอ"] || req.request_date || req.created_at || '').toString().trim();
                 const accountingCycle = getApprovalAccountingMonthYear(dateStr);
                 if (accountingCycle) return accountingCycle;
+                const parsedDate = parseUniversalDateValue(dateStr);
+                if (parsedDate > 0) {
+                    return getApprovalAccountingMonthYearFromDate(new Date(parsedDate));
+                }
+                const dateThaiCycle = getApprovalAccountingMonthYearFromThaiLabel(dateStr, THAI_MONTHS_SHORT_ADV);
+                if (dateThaiCycle) return dateThaiCycle;
                 if (cycleStr && typeof parsePayslipPeriod === 'function') {
                     const p = parsePayslipPeriod(cycleStr, req);
                     if (p && p.month && p.year) return p;
                 }
+                const payCycleThaiLabel = getApprovalAccountingMonthYearFromThaiLabel(cycleStr, THAI_MONTHS_SHORT_ADV);
+                if (payCycleThaiLabel) return payCycleThaiLabel;
                 if (dateStr && typeof parsePayslipPeriod === 'function') {
                     const p = parsePayslipPeriod(dateStr, req);
                     if (p && p.month && p.year) return p;
                 }
                 const checkStr = cycleStr || dateStr;
                 if (checkStr) {
-                    for (let mi = 0; mi < 12; mi++) {
-                        if (checkStr.includes(THAI_MONTHS_SHORT_ADV[mi])) {
-                            let yMatch = checkStr.match(/\b(\d{2,4})\b/);
-                            let year = yMatch ? parseInt(yMatch[1], 10) : (new Date().getFullYear() + 543);
-                            if (year < 100) year += 2500;
-                            else if (year < 2400) year += 543;
-                            return { month: mi + 1, year };
-                        }
-                    }
                     let m = checkStr.match(/\b(\d{4})[-/](\d{1,2})\b/);
                     if (m) {
                         let year = parseInt(m[1], 10);
@@ -27247,12 +27252,29 @@ async function loadAdminEmployees() {
                     || (typeof currentEmployeeName !== 'undefined' && currentEmployeeName)
                     || "ผู้ดูแลระบบ (Admin)";
                 const approvedBy = (approverSelect && approverSelect.value) ? approverSelect.value : loginNameFallback;
+                const getPersistedApprovalStatus = (type, item) => {
+                    const records = type === 'leave'
+                        ? _adminAllLeaveRecords
+                        : (type === 'correction' ? _adminAllCorrectionRecords : _adminAllAdvanceRecords);
+                    const record = (records || []).find(row => {
+                        if (type === 'leave') {
+                            return String(row['เลขที่เอกสาร'] || row.doc_id || '').trim() === String(item.docId || '').trim();
+                        }
+                        if (type === 'correction') {
+                            return String(row['รหัสพนักงาน'] || row.emp_id || '').trim() === String(item.empId || '').trim()
+                                && String(row['วันที่'] || row.date || '').trim() === String(item.date || '').trim();
+                        }
+                        return item.id
+                            ? String(row.id || '').trim() === String(item.id).trim()
+                            : String(row['รหัสพนักงาน'] || row.emp_id || '').trim() === String(item.empId || '').trim()
+                                && String(row['วันที่เบิก'] || row.request_date || '').trim() === String(item.date || '').trim()
+                                && String(row['จำนวนเงิน'] || row.amount || '') === String(item.amount || '');
+                    });
+                    return record ? (record['สถานะ'] || record.status || '') : '';
+                };
 
                 if (isBatchOperation && batchOperationType && batchOperationAction) {
-                    // Handle batch operation — loop per item so user sees real progress
-                    // (server writes to sheet row by row inside forEach; client mirrors
-                    //  that progress with an updating button label, then closes modal
-                    //  and refreshes data only after every item has been processed.)
+                    // Batch through GAS, then confirm the result from refreshed Supabase data.
                     const status = batchOperationAction === 'approve' ? 'อนุมัติแล้ว' : 'ไม่อนุมัติ';
                     const baseVerb = batchOperationAction === 'approve' ? 'อนุมัติ' : 'ปฏิเสธ';
                     const loadingVerb = batchOperationAction === 'approve' ? 'กำลังอนุมัติ' : 'กำลังปฏิเสธ';
@@ -27260,9 +27282,7 @@ async function loadAdminEmployees() {
                         ? "admin-decision-approve-btn"
                         : "admin-decision-reject-btn";
 
-                    // Build the list of items to process.
-                    // We keep each item's `rowKey` so we can drop just that row
-                    // from the pending table after it is approved — no full reload.
+                    // Keep a stable rowKey to match server results to refreshed records.
                     let items = [];
                     let buildPayload = null; // (item) => payload-for-single-item
                     if (batchOperationType === 'leave') {
@@ -27363,15 +27383,13 @@ async function loadAdminEmployees() {
                                 const processedDocIds = Array.isArray(response.data && response.data.processedDocIds)
                                     ? response.data.processedDocIds
                                     : [];
-                                const processed = new Set(processedDocIds);
-                                successCount = processed.size;
-                                failedItems.push(...items
-                                    .filter(item => !processed.has(item.docId))
-                                    .map(item => ({ ...item, reason: response.message || 'ไม่สามารถเปลี่ยนสถานะใบลาได้' })));
-                                failedCount = failedItems.length;
-
-                                items.filter(item => processed.has(item.docId))
-                                    .forEach(item => removeApprovalPendingRow('leave', item.rowKey));
+                                const processed = new Set(processedDocIds.map(String));
+                                await loadAdminApprovals();
+                                successCount = items.filter(item =>
+                                    processed.has(String(item.docId))
+                                    && getPersistedApprovalStatus('leave', item) === status
+                                ).length;
+                                failedCount = total - successCount;
                                 selectedLeaveItems.clear();
                                 updateBatchButtons();
                                 const selectAllLeave = document.getElementById('select-all-leave');
@@ -27383,7 +27401,7 @@ async function loadAdminEmployees() {
                                 if (failedCount === 0) {
                                     showToast(`✅ ${baseVerb}สำเร็จทั้งหมด ${successCount}/${total} รายการ`, "success");
                                 } else if (successCount === 0) {
-                                    showToast(`❌ ${baseVerb}ไม่สำเร็จ: ${response.message || 'ไม่สามารถเปลี่ยนสถานะใบลาได้'}`, "error");
+                                    showToast(`❌ ${baseVerb}ไม่สำเร็จหรือยังไม่พบสถานะใหม่: ${response.message || 'โปรดตรวจสอบสิทธิ์และสถานะในฐานข้อมูล'}`, "error");
                                 } else {
                                     showToast(`⚠️ ${baseVerb}สำเร็จ ${successCount}/${total}; ไม่สำเร็จ ${failedCount} รายการ`, "warning");
                                 }
@@ -27432,13 +27450,16 @@ async function loadAdminEmployees() {
                                 const processedSet = processedItems
                                     ? new Set(processedItems.map(p => `${p.empId}::${p.date}`))
                                     : null;
-                                const succeededItems = processedSet
+                                const serverSucceededItems = processedSet
                                     ? items.filter(it => processedSet.has(it.rowKey))
                                     : (isAllOk ? items : []);
-                                successCount = processedSet ? succeededItems.length : total;
+                                await loadAdminApprovals();
+                                const succeededItems = serverSucceededItems.filter(it =>
+                                    getPersistedApprovalStatus('correction', it) === status
+                                );
+                                successCount = succeededItems.length;
                                 failedCount = Math.max(0, total - successCount);
 
-                                succeededItems.forEach(it => removeApprovalPendingRow('correction', it.rowKey));
                                 selectedCorrectionItems.clear();
                                 updateBatchButtons();
                                 const selectAllCorr = document.getElementById('select-all-correction');
@@ -27468,6 +27489,7 @@ async function loadAdminEmployees() {
                             } catch (sbBulkCorrErr) {
                                 console.warn('[adminDecision batch correction GAS error]', sbBulkCorrErr);
                                 hideApprovalProcessingOverlay();
+                                await loadAdminApprovals();
                                 showToast(`❌ ${baseVerb}แก้ไขเวลาไม่สำเร็จ: ${sbBulkCorrErr.message || sbBulkCorrErr}`, "error");
                                 return;
                             }
@@ -27504,10 +27526,13 @@ async function loadAdminEmployees() {
                                 const completedKeys = new Set(response.data.processedRequests.map(req =>
                                     req.id ? `id::${req.id}` : `${req.empId}::${req.date}::${req.amount}`
                                 ));
-                                const succeededItems = items.filter(item => completedKeys.has(item.rowKey));
+                                const serverSucceededItems = items.filter(item => completedKeys.has(item.rowKey));
+                                await loadAdminApprovals();
+                                const succeededItems = serverSucceededItems.filter(item =>
+                                    getPersistedApprovalStatus('advance', item) === status
+                                );
                                 successCount = succeededItems.length;
                                 failedCount = total - successCount;
-                                succeededItems.forEach(item => removeApprovalPendingRow('advance', item.rowKey));
                                 selectedAdvanceItems.clear();
                                 updateBatchButtons();
                                 hideApprovalProcessingOverlay();
@@ -27520,7 +27545,6 @@ async function loadAdminEmployees() {
                                 if (successCount > 0 && typeof RealtimeSyncManager !== 'undefined' && RealtimeSyncManager.broadcast) {
                                     RealtimeSyncManager.broadcast('advance_requests', 'UPDATE', { status });
                                 }
-                                await loadAdminApprovals();
                                 updateApprovalStatCards();
                                 if (typeof renderAdminDashboardPending === 'function') renderAdminDashboardPending();
                                 if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
@@ -27736,12 +27760,24 @@ async function loadAdminEmployees() {
                                     } catch (e) { console.warn('Direct time_records update:', e); }
                                 }
 
-                                showToast(`✅ พิจารณาคำร้องเสร็จสิ้น`, "success");
-                                const rowKey = adminCurrentDecisionData?.rowKey || getApprovalRowKey(type, data);
-                                closeDecisionModal();
-                                if (!removeApprovalPendingRow(type, rowKey)) {
-                                    await loadAdminApprovals();
+                                await loadAdminApprovals();
+                                const verificationItem = type === 'leave'
+                                    ? { docId: data["เลขที่เอกสาร"] || data.doc_id }
+                                    : (type === 'correction'
+                                        ? { empId: data["รหัสพนักงาน"] || data.emp_id, date: data["วันที่"] || data.date }
+                                        : {
+                                            id: data.id || data["id"],
+                                            empId: data["รหัสพนักงาน"] || data.emp_id,
+                                            date: data["วันที่เบิก"] || data.request_date,
+                                            amount: data["จำนวนเงิน"] || data.amount
+                                        });
+                                const persistedStatus = getPersistedApprovalStatus(type, verificationItem);
+                                if (persistedStatus !== approvedStatus) {
+                                    showToast(`❌ ฐานข้อมูลยังยืนยันสถานะ "${approvedStatus}" ไม่ได้ (สถานะล่าสุด: ${persistedStatus || 'ไม่พบรายการ'})`, "error");
+                                    return;
                                 }
+                                showToast(`✅ พิจารณาคำร้องเสร็จสิ้น`, "success");
+                                closeDecisionModal();
                                 updateApprovalStatCards();
                                 if (typeof renderAdminDashboardPending === 'function') renderAdminDashboardPending();
                                 if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
