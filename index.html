@@ -2313,14 +2313,14 @@
     </script>
 
 
+    <!-- === ระบบแจ้งเตือนแจ้งข่าวด้านบน (Real-time Toasts — นอก #app เพื่อให้แสดงได้ทั้งโหมดพนักงานและ Admin) === -->
+    <div id="toast-container" role="status" aria-live="polite"
+        class="fixed top-4 left-1/2 -translate-x-1/2 z-[10000] w-full max-w-[340px] pointer-events-none flex flex-col gap-2">
+    </div>
+
     <!-- กรอบจำลองหน้าจอมือถือ (Mobile Frame) เพื่อแสดงผลได้พรีเมียมทุกแพลตฟอร์ม -->
     <div id="app"
         class="w-full max-w-md bg-white h-[100dvh] shadow-2xl relative flex flex-col pb-24 overflow-hidden border-x border-slate-100">
-
-        <!-- === ระบบแจ้งเตือนแจ้งข่าวด้านบน (Real-time Toasts) === -->
-        <div id="toast-container" role="status" aria-live="polite"
-            class="fixed top-4 left-1/2 -translate-x-1/2 z-[var(--z-toast)] w-full max-w-[340px] pointer-events-none flex flex-col gap-2">
-        </div>
 
         <div id="notification-panel"
             class="fixed inset-0 z-[var(--z-modal)] hidden bg-slate-950/60 backdrop-blur-sm p-4 overflow-y-auto">
@@ -10743,6 +10743,8 @@ async function testLineToken(isAuto = false) {
                     class="w-full bg-slate-50 border border-slate-200 text-slate-700 rounded-xl p-3 text-xs focus:ring-1 focus:ring-brand-teal focus:outline-none"></textarea>
                 <p class="text-[10px] text-slate-400">สำหรับการอนุมัติ ไม่ต้องกรอกก็ได้</p>
             </div>
+            <div id="admin-decision-error" role="alert"
+                class="hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"></div>
             <div class="flex gap-2">
                 <button id="admin-decision-reject-btn"
                     class="flex-1 py-2.5 bg-rose-100 hover:bg-rose-200 text-rose-700 font-semibold text-xs rounded-xl border border-rose-200 transition-all">ปฏิเสธคำขอ</button>
@@ -19576,6 +19578,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
             function showToast(message, type = "info") {
                 const container = document.getElementById("toast-container");
+                if (!container) return;
+                if (container.parentElement !== document.body) {
+                    document.body.appendChild(container);
+                }
 
                 const toast = document.createElement("div");
                 toast.className = "p-3 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 border transition-all transform translate-y-2 opacity-0 pointer-events-auto cursor-pointer";
@@ -22021,7 +22027,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         approvedBy
                     };
 
-                    const result = await fetchWithTimeout(SERVER_API_URL, {
+                    const apiUrl = SERVER_API_URL || window.HRBT_CONFIG?.getGasUrl?.() || window.GAS_WEB_APP_URL || '/api/gas-proxy';
+                    const result = await fetchWithTimeout(apiUrl, {
                         method: "POST",
                         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                         body: JSON.stringify(payload),
@@ -22086,7 +22093,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                                 date: it.date,
                                 approvedBy
                             };
-                            const res = await fetchWithTimeout(SERVER_API_URL, {
+                            const apiUrl = SERVER_API_URL || window.HRBT_CONFIG?.getGasUrl?.() || window.GAS_WEB_APP_URL || '/api/gas-proxy';
+                            const res = await fetchWithTimeout(apiUrl, {
                                 method: "POST",
                                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                                 body: JSON.stringify(payload),
@@ -24152,7 +24160,8 @@ async function loadAdminEmployees() {
                 }
                 body.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-slate-500"><i class="fa-solid fa-spinner fa-pulse" aria-hidden="true"></i> กำลังโหลดทะเบียน…</td></tr>';
                 try {
-                    const result = await fetchWithTimeout(SERVER_API_URL, {
+                    const apiUrl = SERVER_API_URL || window.HRBT_CONFIG?.getGasUrl?.() || window.GAS_WEB_APP_URL || '/api/gas-proxy';
+                    const result = await fetchWithTimeout(apiUrl, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
@@ -24500,7 +24509,8 @@ async function loadAdminEmployees() {
                         showToast('กรุณาระบุชื่อผู้รับทราบ/ผู้บันทึกการแจ้งเอกสาร', 'error');
                         return;
                     }
-                    const result = await fetchWithTimeout(SERVER_API_URL, {
+                    const apiUrl = SERVER_API_URL || window.HRBT_CONFIG?.getGasUrl?.() || window.GAS_WEB_APP_URL || '/api/gas-proxy';
+                    const result = await fetchWithTimeout(apiUrl, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(payload),
@@ -24539,7 +24549,8 @@ async function loadAdminEmployees() {
                     if (!adminWarningAccessPin) return;
                 }
                 try {
-                    const result = await fetchWithTimeout(SERVER_API_URL, {
+                    const apiUrl = SERVER_API_URL || window.HRBT_CONFIG?.getGasUrl?.() || window.GAS_WEB_APP_URL || '/api/gas-proxy';
+                    const result = await fetchWithTimeout(apiUrl, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
@@ -25945,6 +25956,11 @@ async function loadAdminEmployees() {
                 }
                 const closeBtn = document.querySelector('#admin-decision-modal button[onclick="closeDecisionModal()"]');
                 if (closeBtn) closeBtn.disabled = false;
+                const decisionErrEl = document.getElementById("admin-decision-error");
+                if (decisionErrEl) {
+                    decisionErrEl.textContent = "";
+                    decisionErrEl.classList.add("hidden");
+                }
 
                 const verb = actionType === 'อนุมัติแล้ว'
                     ? 'อนุมัติ'
@@ -26011,6 +26027,11 @@ async function loadAdminEmployees() {
                 }
                 const closeBtn = document.querySelector('#admin-decision-modal button[onclick="closeDecisionModal()"]');
                 if (closeBtn) closeBtn.disabled = false;
+                const decisionErrEl = document.getElementById("admin-decision-error");
+                if (decisionErrEl) {
+                    decisionErrEl.textContent = "";
+                    decisionErrEl.classList.add("hidden");
+                }
 
                 let selectedCount = 0;
                 if (type === "leave") selectedCount = selectedLeaveItems.size;
@@ -26073,6 +26094,11 @@ async function loadAdminEmployees() {
                 }
                 const closeBtn = document.querySelector('#admin-decision-modal button[onclick="closeDecisionModal()"]');
                 if (closeBtn) closeBtn.disabled = false;
+                const decisionErrEl = document.getElementById("admin-decision-error");
+                if (decisionErrEl) {
+                    decisionErrEl.textContent = "";
+                    decisionErrEl.classList.add("hidden");
+                }
                 adminCurrentDecisionData = null;
                 isBatchOperation = false;
                 batchOperationType = null;
@@ -27429,6 +27455,22 @@ async function loadAdminEmployees() {
                     }
                 };
                 const activeSessionToken = (typeof sessionToken !== 'undefined' && sessionToken) ? sessionToken : undefined;
+                const apiUrl = (typeof SERVER_API_URL !== 'undefined' && SERVER_API_URL)
+                    || window.HRBT_CONFIG?.getGasUrl?.()
+                    || window.GAS_WEB_APP_URL
+                    || '/api/gas-proxy';
+                const setDecisionModalError = msg => {
+                    const errEl = document.getElementById("admin-decision-error");
+                    if (!errEl) return;
+                    if (msg) {
+                        errEl.textContent = String(msg);
+                        errEl.classList.remove("hidden");
+                    } else {
+                        errEl.textContent = "";
+                        errEl.classList.add("hidden");
+                    }
+                };
+                setDecisionModalError("");
 
                 if (isBatchOperation && batchOperationType && batchOperationAction) {
                     // Batch through GAS, then confirm the result from refreshed Supabase data.
@@ -27582,7 +27624,7 @@ async function loadAdminEmployees() {
                             if (batchOperationType === 'leave' && supabaseClient) {
                                 try {
                                     const docIds = items.map(it => it.docId).filter(Boolean);
-                                    const response = await fetchWithTimeout(SERVER_API_URL, {
+                                    const response = await fetchWithTimeout(apiUrl, {
                                         method: "POST",
                                         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                                         body: JSON.stringify({
@@ -27646,7 +27688,7 @@ async function loadAdminEmployees() {
                                         sessionToken: activeSessionToken,
                                         requests: items.map(it => ({ empId: it.empId, date: it.date }))
                                     };
-                                    const response = await fetchWithTimeout(SERVER_API_URL, {
+                                    const response = await fetchWithTimeout(apiUrl, {
                                         method: "POST",
                                         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                                         body: JSON.stringify(corrBatchPayload),
@@ -27701,7 +27743,7 @@ async function loadAdminEmployees() {
 
                             if (batchOperationType === 'advance') {
                                 try {
-                                    const response = await fetchWithTimeout(SERVER_API_URL, {
+                                    const response = await fetchWithTimeout(apiUrl, {
                                         method: "POST",
                                         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                                         body: JSON.stringify({
@@ -27779,7 +27821,7 @@ async function loadAdminEmployees() {
 
                                     let response = null;
                                     try {
-                                        response = await fetchWithTimeout(SERVER_API_URL, {
+                                        response = await fetchWithTimeout(apiUrl, {
                                             method: "POST",
                                             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                                             body: JSON.stringify(payload),
@@ -27846,7 +27888,7 @@ async function loadAdminEmployees() {
                 } else if (adminCurrentDecisionData) {
                     // Handle single operation
                     const { type, data, action } = adminCurrentDecisionData;
-                    let url = SERVER_API_URL; // Define url like original code
+                    let url = apiUrl;
                     let payload = { approvedBy, note, adminId: currentEmployeeId, sessionToken: activeSessionToken };
 
                     const approvedStatus = action === 'ปฏิเสธ' ? 'ไม่อนุมัติ' : action;
@@ -27892,7 +27934,9 @@ async function loadAdminEmployees() {
                                 }
                                 const persistedStatus = getPersistedApprovalStatus(type, verificationItem);
                                 if (persistedStatus !== approvedStatus) {
-                                    showToast(`❌ ฐานข้อมูลยังยืนยันสถานะ "${approvedStatus}" ไม่ได้ (สถานะล่าสุด: ${persistedStatus || 'ไม่พบรายการ'})`, "error");
+                                    const mismatchMsg = `ฐานข้อมูลยังยืนยันสถานะ "${approvedStatus}" ไม่ได้ (สถานะล่าสุด: ${persistedStatus || 'ไม่พบรายการ'})`;
+                                    setDecisionModalError(mismatchMsg);
+                                    showToast(`❌ ${mismatchMsg}`, "error");
                                     return;
                                 }
                                 showToast(`✅ พิจารณาคำร้องเสร็จสิ้น`, "success");
@@ -27935,7 +27979,9 @@ async function loadAdminEmployees() {
                             console.log('[adminDecision] response:', response);
                             if (!response || typeof response !== 'object') {
                                 hideApprovalProcessingOverlay();
-                                showToast("❌ ตอบรับจากเซิร์ฟเวอร์ผิดรูปแบบ", "error");
+                                const badRespMsg = "ตอบรับจากเซิร์ฟเวอร์ผิดรูปแบบ";
+                                setDecisionModalError(badRespMsg);
+                                showToast(`❌ ${badRespMsg}`, "error");
                                 await loadAdminApprovals();
                             } else if (isUncertainApprovalResponse(response)) {
                                 await handleUncertainApprovalOutcome();
@@ -27946,7 +27992,9 @@ async function loadAdminEmployees() {
                                 await handleApprovalSuccess(false);
                             } else {
                                 hideApprovalProcessingOverlay();
-                                showToast(`❌ พิจารณาล้มเหลว: ${response.message || 'ไม่ทราบสาเหตุ'}${response.code ? ' (' + response.code + ')' : ''}`, "error");
+                                const failMsg = `พิจารณาล้มเหลว: ${response.message || 'ไม่ทราบสาเหตุ'}${response.code ? ' (' + response.code + ')' : ''}`;
+                                setDecisionModalError(failMsg);
+                                showToast(`❌ ${failMsg}`, "error");
                                 await loadAdminApprovals();
                             }
                         } catch (err) {
@@ -27970,7 +28018,9 @@ async function loadAdminEmployees() {
                                     showToast("⏳ ยังยืนยันผลไม่ได้ กรุณาตรวจสอบสถานะรายการก่อนทำซ้ำ", "warning");
                                 }
                             } else {
-                                showToast(`❌ เกิดข้อผิดพลาด: ${err.message || err}`, "error");
+                                const errMsg = `เกิดข้อผิดพลาด: ${err.message || err}`;
+                                setDecisionModalError(errMsg);
+                                showToast(`❌ ${errMsg}`, "error");
                                 await loadAdminApprovals();
                             }
                         } finally {
@@ -28362,7 +28412,8 @@ async function loadAdminEmployees() {
 
                     return withSubmitLock('adminCreateLeave', async () => {
                         try {
-                            const res = await fetchWithTimeout(SERVER_API_URL, { method: 'POST', body: JSON.stringify(payload), timeout: 30000 });
+                            const apiUrl = SERVER_API_URL || window.HRBT_CONFIG?.getGasUrl?.() || window.GAS_WEB_APP_URL || '/api/gas-proxy';
+                            const res = await fetchWithTimeout(apiUrl, { method: 'POST', body: JSON.stringify(payload), timeout: 30000 });
                             if (!res || typeof res !== 'object') return showToast('❌ ตอบจากเซิร์ฟเวอร์ไม่ถูกต้อง', 'error');
                             if (res.status === 'success') {
                                 showToast('✅ บันทึกและอนุมัติใบลาเรียบร้อย', 'success');
@@ -34457,7 +34508,8 @@ ${slip.textSample}
                                 photo: base64
                             };
 
-                            const res = await fetchWithTimeout(SERVER_API_URL, {
+                            const apiUrl = SERVER_API_URL || window.HRBT_CONFIG?.getGasUrl?.() || window.GAS_WEB_APP_URL || '/api/gas-proxy';
+                            const res = await fetchWithTimeout(apiUrl, {
                                 method: "POST",
                                 body: JSON.stringify(payload)
                             });
