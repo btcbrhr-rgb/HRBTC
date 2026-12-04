@@ -14,6 +14,23 @@ function tokensMatch(expected: string, provided: string): boolean {
   return mismatch === 0;
 }
 
+function decodeVapidKey(value: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9_-]+={0,2}$/.test(value)) return null;
+  try {
+    const base64 = value.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/g, '');
+    const padded = base64 + '='.repeat((4 - base64.length % 4) % 4);
+    return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+
+function encodeVapidKey(value: Uint8Array): string {
+  let binary = '';
+  for (const byte of value) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -135,6 +152,67 @@ serve(async (req) => {
   if (!publicKey) {
     await markQueueFailed('VAPID_PUBLIC_KEY_MISSING', 'VAPID Public Key is not configured in system settings');
     return new Response(JSON.stringify({ error: 'VAPID Public Key not configured in system settings' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+
+  const publicBytes = decodeVapidKey(publicKey);
+  if (!publicBytes || publicBytes.length !== 65 || publicBytes[0] !== 4) {
+    await markQueueFailed('VAPID_PUBLIC_KEY_INVALID', 'VAPID Public Key must be an uncompressed P-256 key');
+    return new Response(JSON.stringify({ error: 'Invalid VAPID Public Key format' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+  const privateBytes = decodeVapidKey(privateKey);
+  if (!privateBytes || privateBytes.length !== 32) {
+    await markQueueFailed('VAPID_PRIVATE_KEY_INVALID', 'VAPID Private Key must be a 32-byte base64url key');
+    return new Response(JSON.stringify({ error: 'Invalid VAPID Private Key format' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+
+  const x = encodeVapidKey(publicBytes.slice(1, 33));
+  const y = encodeVapidKey(publicBytes.slice(33, 65));
+  try {
+    const cryptoPublicKey = await crypto.subtle.importKey(
+      'jwk',
+      { kty: 'EC', crv: 'P-256', x, y, ext: true, key_ops: ['verify'] },
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify'],
+    );
+    const cryptoPrivateKey = await crypto.subtle.importKey(
+      'jwk',
+      { kty: 'EC', crv: 'P-256', x, y, d: encodeVapidKey(privateBytes), ext: true, key_ops: ['sign'] },
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['sign'],
+    );
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    const signature = await crypto.subtle.sign(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      cryptoPrivateKey,
+      challenge,
+    );
+    const pairMatches = await crypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      cryptoPublicKey,
+      signature,
+      challenge,
+    );
+    if (!pairMatches) {
+      await markQueueFailed('VAPID_KEY_PAIR_MISMATCH', 'VAPID Public and Private Keys do not match');
+      return new Response(JSON.stringify({ error: 'VAPID Public and Private Keys do not match' }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+  } catch (error) {
+    await markQueueFailed('VAPID_KEY_PAIR_INVALID', 'Could not validate VAPID key pair:', error);
+    return new Response(JSON.stringify({ error: 'Could not validate VAPID key pair' }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });

@@ -34,6 +34,7 @@
 - ตั้ง VAPID Public Key ใน Admin → ตั้งค่าระบบ → ฐานข้อมูล → Web Push Notification; ไม่ต้องแก้ `config.js`
 - กด “สร้าง VAPID Key Pair” ในหน้านี้เพื่อสร้างคีย์โดยไม่ใช้ Terminal; คัดลอก Private Key ไปยัง Supabase Secret `VAPID_PRIVATE_KEY` ทันที
 - ใช้ Public Key และ `VAPID_PRIVATE_KEY` จาก key pair เดียวกัน
+- `push-send` ตรวจรูปแบบและตรวจจับคู่ Public/Private Key ที่ไม่ตรงกันก่อนส่ง โดยไม่บันทึกหรือแสดงค่า Private Key
 - ใส่เฉพาะ Public Key ในหน้าเว็บ; เก็บ VAPID Private Key และ Service Role Key ใน Supabase Edge Function Secrets เท่านั้น
 - พนักงานทุกบทบาท รวมถึงพนักงานที่มีสิทธิ Admin สมัครรับ Push ได้จากแอป HRBTC ที่ติดตั้งบนมือถือเท่านั้น; หน้าเว็บบนคอมยังใช้ศูนย์แจ้งเตือนในระบบตามปกติ และไม่มีปุ่มสมัคร Push
 - Admin ใช้หน้าเว็บตั้งค่า VAPID และทดสอบส่งไปยังพนักงานที่เปิดรับ Push ในแอปมือถือ; ระบบยกเว้นเฉพาะบัญชี System Admin (`emp_id=admin`) ส่วนพนักงานที่มีสิทธิ Admin จะถูกรวมเป็นผู้รับหากสมัครไว้

@@ -11370,6 +11370,13 @@ function getApprovalRowKey(type, recordData) {
 }
 
 function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize = 40) {
+    const previousFrameId = bodyEl._renderRowsInChunksFrameId;
+    if (previousFrameId !== null && previousFrameId !== undefined && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(previousFrameId);
+    }
+    const renderToken = {};
+    bodyEl._renderRowsInChunksToken = renderToken;
+    bodyEl._renderRowsInChunksFrameId = null;
     bodyEl.innerHTML = '';
     if (!Array.isArray(rowsHtml) || rowsHtml.length === 0) {
         bodyEl.innerHTML = `<tr><td colspan="${colspan}" class="py-6 text-center text-slate-500">${escapeHtml(emptyMessage)}</td></tr>`;
@@ -11385,6 +11392,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
     range.selectNodeContents(bodyEl);
 
     const appendChunk = () => {
+        if (bodyEl._renderRowsInChunksToken !== renderToken) return;
+        bodyEl._renderRowsInChunksFrameId = null;
         const fragment = document.createDocumentFragment();
         const end = Math.min(index + chunkSize, total);
         
@@ -11397,7 +11406,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
         
         // ส่งไม้ต่อให้เฟรมถัดไปด้วย requestAnimationFrame ช่วยลดอาการกระตุกของเบราว์เซอร์
         if (index < total) {
-            requestAnimationFrame(appendChunk);
+            bodyEl._renderRowsInChunksFrameId = requestAnimationFrame(appendChunk);
         }
     };
 
