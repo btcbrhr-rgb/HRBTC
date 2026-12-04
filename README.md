@@ -3,21 +3,25 @@
 > โฟลเดอร์นี้คือ**ที่อยู่จริงของไฟล์ frontend ทั้งหมด** — ไฟล์เหล่านี้คือชุด push ขึ้น GitHub repo `btcbrhr-rgb/HRBTC` (branch `main`)
 > Vercel auto-deploy + GAS ดึงไฟล์จาก GitHub raw เพื่อเสิร์ฟหน้าเว็บ
 
-## ไฟล์ทั้งหมดในโฟลเดอร์นี้ (กลุ่ม GitHub / Vercel)
+## ไฟล์ที่ใช้งานในโฟลเดอร์นี้ (กลุ่ม GitHub / Vercel)
 
 | ลำดับ | ไฟล์ | บทบาท | ถูก GAS fetch? |
 |---|---|---|---|
-| 1 | `index.html` | SPA หลัก (พนักงาน + Admin ~38.7K บรรทัด) | ✅ `main/index.html` |
-| 2 | `config.js` | Config กลาง (GAS URL / Supabase / บริษัท) — ถูก `index.html` โหลดแบบ relative | ✅ (โหลดโดย index.html) |
-| 3 | `design-tokens.css` | Design Tokens ต้นฉบับ (ถูก inline ใน index.html แล้ว) | ❌ (source-only) |
-| 4 | `leave_template.html` | ใบคำขอลา (รับ `__LEAVE_DATA__` inject) | ✅ `main/leave_template.html` |
-| 5 | `Print_QRCard.html` | บัตรพนักงาน CR80 + QR (2-phase load) | ✅ `main/Print_QRCard.html` |
-| 6 | `Print_Invoice.html` | ใบตั้งเบิกค่าแรง | ❌ แบบ standalone |
-| 7 | `Print_LeaveCycle.html` | รายงานสรุปการลารอบบัญชี A4 | ❌ แบบ standalone |
-| 8 | `api/gas-proxy.ts` | Vercel serverless (เลี่ยง CORS — คั่นหน้า GAS) | — |
-| 9 | `manifest.webmanifest` | PWA manifest สำหรับชื่อ/ไอคอน/start URL/theme | ❌ |
-| 10 | `sw.js` | Service Worker cache app shell แบบ network-first | ❌ |
-| 11 | `icons/icon-192.png`, `icons/icon-512.png` | ไอคอนติดตั้ง PWA 192px และ 512px | ❌ |
+| 1 | `index.html` | SPA หลัก (พนักงาน + Admin; 45,870 บรรทัด) | ✅ `main/index.html` |
+| 2 | `admin.html` | Entry point ตั้งโหมด Admin แล้วเปิดแอปหลัก | ❌ |
+| 3 | `employee.html` | Entry point ตั้งโหมด Employee แล้วเปิดแอปหลัก | ❌ |
+| 4 | `config.js` | Config กลาง (GAS URL / Supabase / บริษัท) — โหลดแบบ relative จาก `index.html` | ✅ (โหลดโดย index.html) |
+| 5 | `design-tokens.css` | Design tokens (มี inline copy ใน index.html) | ❌ (source-only) |
+| 6 | `leave_template.html` | ใบคำขอลา (รับ `__LEAVE_DATA__` inject) | ✅ `main/leave_template.html` |
+| 7 | `Print_QRCard.html` | บัตรพนักงาน CR80 + QR | ✅ `main/Print_QRCard.html` |
+| 8 | `Print_Invoice.html` | ใบตั้งเบิกค่าแรง | ❌ แบบ standalone |
+| 9 | `Print_LeaveCycle.html` | รายงานสรุปการลารอบบัญชี A4 | ❌ แบบ standalone |
+| 10 | `api/gas-proxy.ts` | Vercel serverless proxy สำหรับ GAS | — |
+| 11 | `manifest.webmanifest` | PWA manifest | ❌ |
+| 12 | `sw.js` | Service Worker สำหรับ navigation/cache | ❌ |
+| 13 | `icons/icon-192.png`, `icons/icon-512.png` | ไอคอนติดตั้ง PWA | ❌ |
+| 14 | `supabase/config.toml` | Supabase Edge Function configuration | — |
+| 15 | `supabase/functions/push-send/index.ts` | Source ของ Push dispatch Edge Function | — |
 
 ## PWA Mode และ Push Setup
 
@@ -56,7 +60,7 @@
 - ไฟล์ที่ GAS fetch (index.html, leave_template.html, Print_QRCard.html, config.js) — path ที่อ้างใน `Code.gs` ต้องตรงกับที่ push ขึ้น GitHub
 - แก้ `design-tokens.css` → ต้อง sync inline copy ใน `index.html` `<style>` ด้วย (2 ที่)
 - **Matrix Timesheet (กฎหมายแรงงาน):** ระบบคำนวณค่าล่วงเวลาและค่าแรงตามประเภทการจ้างงาน โดยคำนวณฐานค่าจ้างรายชั่วโมงผ่านตัวหาร `wage_divisor` (30 สำหรับรายเดือน, 1 สำหรับรายวัน) พร้อมรองรับ `ot_rate` รายบุคคล (default 1.5 เท่า) และระบบป้องกัน Division-by-Zero
-- **การทดสอบความถูกต้อง:** ตรวจสอบความถูกต้องของ JavaScript ทุก Script Block ใน `index.html` (21 บล็อก) ด้วย `node tools/check_inline_scripts.js` ก่อน Deploy เสมอ
+- **การทดสอบความถูกต้อง:** ตรวจสอบ JavaScript inline blocks ใน `index.html` ด้วย `node tools/check_inline_scripts.js` ก่อน Deploy เสมอ (จำนวน block ที่รายงานโดย checker เป็นค่าที่วัดจาก source ปัจจุบัน)
 
 ## ไฟล์ที่อยู่นอกโฟลเดอร์นี้ (ปลายทางอื่น)
 

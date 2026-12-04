@@ -8,6 +8,13 @@ const APP_SHELL = [
   '/icons/icon-512.png'
 ];
 
+function createOfflineNavigationResponse() {
+  return new Response(
+    '<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ไม่สามารถเชื่อมต่อระบบได้</title></head><body><main><h1>ไม่สามารถเชื่อมต่อระบบได้</h1><p>กรุณาตรวจสอบอินเทอร์เน็ต แล้วลองโหลดหน้าใหม่อีกครั้ง</p></main></body></html>',
+    { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+  );
+}
+
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE_VERSION).then(function (cache) {
@@ -81,8 +88,14 @@ self.addEventListener('fetch', function (event) {
           });
         }
         return response;
-      }).catch(function () {
-        return caches.match('/index.html');
+      }).catch(function (error) {
+        console.warn('[PWA] Navigation request failed; using offline fallback:', error);
+        return caches.match('/index.html').then(function (cached) {
+          return cached || createOfflineNavigationResponse();
+        }).catch(function (cacheError) {
+          console.error('[PWA] Offline shell lookup failed:', cacheError);
+          return createOfflineNavigationResponse();
+        });
       })
     );
     return;
