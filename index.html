@@ -7569,7 +7569,7 @@
                                 <div class="flex items-center gap-2 flex-1 min-w-[200px]">
                                     <div class="relative flex-1">
                                         <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
-                                        <input type="text" placeholder="ค้นหาคำขอแก้ไขเวลา…" oninput="hrTableFilter('admin-correction-table-body', this.value, 'correction-count')" aria-label="ค้นหาคำขอแก้ไขเวลา"
+                                        <input id="correction-search-input" type="text" placeholder="ค้นหาคำขอแก้ไขเวลา…" oninput="hrTableFilter('admin-correction-table-body', this.value, 'correction-count')" aria-label="ค้นหาคำขอแก้ไขเวลา"
                                             class="w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3.5 py-2 text-xs font-semibold text-slate-700 placeholder:text-slate-400 focus:border-brand-teal focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-teal/15 transition-all">
                                     </div>
                                     <span class="row-count text-[11px] text-slate-400 font-medium whitespace-nowrap" id="correction-count"></span>
@@ -7694,7 +7694,7 @@
                                 <div class="flex items-center gap-2 flex-1 sm:flex-initial min-w-[180px]">
                                     <div class="relative flex-1">
                                         <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
-                                        <input type="text" placeholder="ค้นหาคำขอเบิกเงิน…" oninput="hrTableFilter('admin-advance-table-body', this.value, 'advance-count')" aria-label="ค้นหาคำขอเบิกเงิน"
+                                        <input id="advance-search-input" type="text" placeholder="ค้นหาคำขอเบิกเงิน…" oninput="hrTableFilter('admin-advance-table-body', this.value, 'advance-count')" aria-label="ค้นหาคำขอเบิกเงิน"
                                             class="w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3.5 py-1.5 text-xs font-semibold text-slate-700 placeholder:text-slate-400 focus:border-brand-teal focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-teal/15 transition-all">
                                     </div>
                                     <span class="row-count text-[11px] text-slate-400 font-medium whitespace-nowrap" id="advance-count"></span>
@@ -11444,6 +11444,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
         }
         
         bodyEl.appendChild(fragment);
+        if (typeof reapplyApprovalTableFilter_ === 'function' && APPROVAL_TABLE_FILTER_META[bodyEl.id]) {
+            reapplyApprovalTableFilter_(bodyEl.id);
+        }
         
         // ส่งไม้ต่อให้เฟรมถัดไปด้วย requestAnimationFrame ช่วยลดอาการกระตุกของเบราว์เซอร์
         if (index < total) {
@@ -11493,7 +11496,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 updateApprovalStatCards();
 
                 const placeholderMap = {
-                    leave: { id: "admin-leave-table-body", colspan: 8, message: "ไม่มีคำขอลาที่รอการอนุมัติในขณะนี้" },
+                    leave: { id: "admin-leave-table-body", colspan: 9, message: "ไม่มีคำขอลาที่รอการอนุมัติในขณะนี้" },
                     correction: { id: "admin-correction-table-body", colspan: 8, message: "ไม่มีคำขอแก้ไขเวลาที่รอการอนุมัติ" },
                     advance: { id: "admin-advance-table-body", colspan: 9, message: "ไม่มีคำขอเบิกเงินที่รอการอนุมัติ" }
                 };
@@ -11507,6 +11510,19 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 return true;
             }
 
+            const APPROVAL_TABLE_FILTER_META = {
+                'admin-leave-table-body': { inputId: 'leave-search-input', countId: 'leave-count' },
+                'admin-correction-table-body': { inputId: 'correction-search-input', countId: 'correction-count' },
+                'admin-advance-table-body': { inputId: 'advance-search-input', countId: 'advance-count' }
+            };
+
+            function reapplyApprovalTableFilter_(tableBodyId) {
+                const meta = APPROVAL_TABLE_FILTER_META[tableBodyId];
+                if (!meta || typeof hrTableFilter !== 'function') return;
+                const searchInput = document.getElementById(meta.inputId);
+                hrTableFilter(tableBodyId, searchInput ? searchInput.value : '', meta.countId);
+            }
+
             function filterApprovalTableByStatus(tableBodyId, status, btnEl) {
                 if (btnEl && btnEl.parentElement) {
                     btnEl.parentElement.querySelectorAll('button').forEach(b => {
@@ -11518,10 +11534,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
                 const tbody = document.getElementById(tableBodyId);
                 if (!tbody) return;
-                if (tableBodyId === 'admin-leave-table-body') {
-                    tbody.dataset.approvalStatusFilter = status || 'all';
-                    const searchInput = document.getElementById('leave-search-input');
-                    hrTableFilter(tableBodyId, searchInput ? searchInput.value : '', 'leave-count');
+                tbody.dataset.approvalStatusFilter = status || 'all';
+                if (APPROVAL_TABLE_FILTER_META[tableBodyId]) {
+                    reapplyApprovalTableFilter_(tableBodyId);
                     return;
                 }
                 const rows = tbody.querySelectorAll('tr[data-approval-status]');
@@ -19520,7 +19535,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     if (Array.isArray(records)) renderYearlyMonthTable(records, yearlySelectedMonth, year);
                     return;
                 }
-                const approvalStatusFilter = tbodyId === 'admin-leave-table-body'
+                const approvalStatusFilter = APPROVAL_TABLE_FILTER_META[tbodyId]
                     ? (tbody.dataset.approvalStatusFilter || 'all')
                     : 'all';
                 // เก็บคำค้นหาไว้ให้ตัวกรองรายการขอแก้ใช้ร่วม (สองตัวกรองทำงานพร้อมกันได้)
@@ -19552,6 +19567,11 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     }
                 }
                 if (tbodyId === 'admin-leave-table-body') syncSelectAllLeaveCheckbox();
+                else if (tbodyId === 'admin-correction-table-body' && typeof syncSelectAllCheckbox_ === 'function') {
+                    syncSelectAllCheckbox_('select-all-correction', 'admin-correction-table-body', '.correction-checkbox');
+                } else if (tbodyId === 'admin-advance-table-body' && typeof syncSelectAllCheckbox_ === 'function') {
+                    syncSelectAllCheckbox_('select-all-advance', 'admin-advance-table-body', '.advance-checkbox');
+                }
             }
 
             function showToast(message, type = "info") {
@@ -21929,10 +21949,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 setStatValue('adv-stat-today', c.advance?.today ?? 0);
                 setStatValue('adv-stat-soon', (c.advance?.oneDay ?? 0) + (c.advance?.threeDays ?? 0));
                 // คิด approved count จากข้อมูลจริง (_adminAllAdvanceRecords)
-                if (Array.isArray(window._adminAllAdvanceRecords) && window._adminAllAdvanceRecords.length > 0) {
-                    const advApproved = window._adminAllAdvanceRecords.filter(r => {
+                if (Array.isArray(_adminAllAdvanceRecords)) {
+                    const advApproved = _adminAllAdvanceRecords.filter(r => {
                         const s = r['สถานะ'] || '';
-                        return s && s !== 'รออนุมัติ' && s !== 'รอตรวจสอบ' && !s.includes('ไม่') && !s.includes('ปฏิเสธ');
+                        return s && s !== 'รออนุมัติ' && s !== 'รอตรวจสอบ' && !s.includes('ไม่') && !s.includes('ปฏิเสธ') && !s.includes('ยกเลิก');
                     }).length;
                     setStatValue('adv-stat-approved', advApproved.toLocaleString());
                 }
@@ -21995,6 +22015,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     const payload = {
                         action: "reapplyTimeCorrection",
                         adminId: currentEmployeeId,
+                        sessionToken: sessionToken || undefined,
                         empId,
                         date,
                         approvedBy
@@ -22002,6 +22023,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                     const result = await fetchWithTimeout(SERVER_API_URL, {
                         method: "POST",
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                         body: JSON.stringify(payload),
                         timeout: 60000
                     });
@@ -22029,8 +22051,11 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
             }
 
             async function batchReapplyCorrection() {
-                if (selectedCorrectionItems.size === 0) return;
-                const items = Array.from(selectedCorrectionItems);
+                const items = Array.from(selectedCorrectionItems).filter(it => it.isPending === false);
+                if (items.length === 0) {
+                    showToast('⚠️ กรุณาเลือกรายการแก้ไขเวลาที่อนุมัติแล้วเพื่ออัปเดตเวลา', 'warning');
+                    return;
+                }
                 const total = items.length;
                 const btn = document.getElementById('batch-reapply-correction');
                 const origHtml = btn ? btn.innerHTML : '';
@@ -22056,12 +22081,14 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                             const payload = {
                                 action: "reapplyTimeCorrection",
                                 adminId: currentEmployeeId,
+                                sessionToken: sessionToken || undefined,
                                 empId: it.empId,
                                 date: it.date,
                                 approvedBy
                             };
                             const res = await fetchWithTimeout(SERVER_API_URL, {
                                 method: "POST",
+                                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                                 body: JSON.stringify(payload),
                                 timeout: 60000
                             });
@@ -24741,7 +24768,13 @@ async function loadAdminEmployees() {
                     adminCycleLabelEl.textContent = `รอบ: ${formatThaiDate(adminCycleStart)} - ${formatThaiDate(adminCycleEnd)}`;
                 }
 
-                const safeJson = obj => JSON.stringify(obj).replace(/'/g, "\\'");
+                const safeJson = obj => JSON.stringify(obj)
+                    .replace(/&/g, '\\u0026')
+                    .replace(/</g, '\\u003c')
+                    .replace(/>/g, '\\u003e')
+                    .replace(/'/g, '\\u0027')
+                    .replace(/\u2028/g, '\\u2028')
+                    .replace(/\u2029/g, '\\u2029');
                 const loadAllApprovalRows = async query => {
                     const rows = [];
                     const pageSize = 1000;
@@ -25065,6 +25098,7 @@ async function loadAdminEmployees() {
                     setStatValue('leave-filter-all-count', `(${allRows.length})`);
                     setStatValue('leave-pending-count-badge', leavePendingCount);
                     setStatValue('leave-approved-count-badge', approvedCount);
+                    setStatValue('leave-stat-approved', approvedCount);
                     setStatValue('leave-rejected-count-badge', rejectedCount);
                     setStatValue('leave-cancelled-count-badge', cancelledCount);
                     const countEl = document.getElementById('leave-count');
@@ -25226,7 +25260,7 @@ async function loadAdminEmployees() {
                                 else if ([1, 3, 5].includes(daysUntil)) { urgencyClass = 'urgency-medium'; }
                             }
                             rowClass = `hr-table-row approval-card ${urgencyClass}`;
-                            checkboxHtml = `<input type="checkbox" class="correction-checkbox" data-emp-id="${escapeHtml(empId)}" data-date="${escapeHtml(req["วันที่"])}" data-record="${escapeHtml(safeJson(req))}" onchange="toggleCorrectionItem(this)">`;
+                            checkboxHtml = `<input type="checkbox" class="correction-checkbox" data-emp-id="${escapeHtml(empId)}" data-date="${escapeHtml(req["วันที่"])}" data-pending="true" data-record="${escapeHtml(safeJson(req))}" onchange="toggleCorrectionItem(this)">`;
                             statusBadge = `<span class="badge badge-pending font-semibold"><i class="fa-regular fa-clock mr-1" aria-hidden="true"></i>รออนุมัติ</span>`;
                             actionHtml = `
                                 <div style="display:flex;gap:4px;justify-content:flex-end">
@@ -25236,7 +25270,7 @@ async function loadAdminEmployees() {
                         } else {
                             if (isApproved) {
                                 approvedCount++;
-                                checkboxHtml = `<input type="checkbox" class="correction-checkbox" data-emp-id="${escapeHtml(empId)}" data-date="${escapeHtml(req["วันที่"])}" data-record="${escapeHtml(safeJson(req))}" onchange="toggleCorrectionItem(this)">`;
+                                checkboxHtml = `<input type="checkbox" class="correction-checkbox" data-emp-id="${escapeHtml(empId)}" data-date="${escapeHtml(req["วันที่"])}" data-pending="false" data-record="${escapeHtml(safeJson(req))}" onchange="toggleCorrectionItem(this)">`;
                                 actionHtml = `
                                     <div style="display:flex;gap:4px;justify-content:flex-end">
                                         <button onclick='reapplyTimeCorrection(${safeJson(req)})' class="action-btn bg-amber-500 hover:bg-amber-600 text-white text-[11px] px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 shadow-sm" title="ส่งเวลาที่ขอแก้ไปอัปเดตลงประวัติเวลางานใหม่">
@@ -25589,7 +25623,7 @@ async function loadAdminEmployees() {
                     try {
                         // 🔧 2026-10-19ze: select เฉพาะคอลัมน์ (ลด Egress 2.2 รอบ 2) — render ใช้ + Token/เอกสารแนบ/จำนวนมีอยู่ในคอลัมน์
                         const [lRes, cRes, aRes] = await Promise.all([
-                            loadAllApprovalRows(supabaseClient.from('leave_requests').select('doc_id,emp_id,emp_name,leave_type,start_date,end_date,days_count,reason,status,approved_by,notes,attachments').order('start_date', { ascending: false })),
+                            loadAllApprovalRows(supabaseClient.from('leave_requests').select('doc_id,emp_id,emp_name,leave_type,duration,start_date,end_date,days_count,reason,status,approved_by,notes,signature_url,attachments,created_at').order('start_date', { ascending: false })),
                             loadAllApprovalRows(supabaseClient.from('time_corrections').select('emp_id,emp_name,date,new_time_in,new_time_out,reason,status,project,approved_by,notes').order('date', { ascending: false })),
                             // 🔧 2026-10-19ze: advance_requests ไม่มี doc_id/approved_by ใน schema → ใช้ id แทน (ลด Egress 2.2 รอบ 3)
                             loadAllApprovalRows(supabaseClient.from('advance_requests').select('id,emp_id,emp_name,amount,request_date,pay_cycle,status,payout_channel,notes,created_at').order('request_date', { ascending: false }))
@@ -25600,6 +25634,7 @@ async function loadAdminEmployees() {
                                 data: (lRes.data || []).map(l => ({
                                     "เลขที่เอกสาร": l.doc_id,
                                     "รหัสพนักงาน": l.emp_id,
+                                    "ชื่อ-นามสกุล": l.emp_name || '',
                                     "ประเภทการลา": l.leave_type,
                                     "ระยะเวลา": l.duration,
                                     "วันที่เริ่ม": l.start_date,
@@ -25975,7 +26010,7 @@ async function loadAdminEmployees() {
 
                 let selectedCount = 0;
                 if (type === "leave") selectedCount = selectedLeaveItems.size;
-                if (type === "correction") selectedCount = selectedCorrectionItems.size;
+                if (type === "correction") selectedCount = Array.from(selectedCorrectionItems).filter(it => it.isPending !== false).length;
                 if (type === "advance") selectedCount = selectedAdvanceItems.size;
 
                 const verb = action === 'approve' ? 'อนุมัติ' : 'ปฏิเสธ';
@@ -26047,14 +26082,14 @@ async function loadAdminEmployees() {
                 updateBatchButtons();
             }
 
-            function syncSelectAllLeaveCheckbox() {
-                const masterCheckbox = document.getElementById('select-all-leave');
-                const tbody = document.getElementById('admin-leave-table-body');
+            function syncSelectAllCheckbox_(masterId, tbodyId, checkboxSelector) {
+                const masterCheckbox = document.getElementById(masterId);
+                const tbody = document.getElementById(tbodyId);
                 if (!masterCheckbox || !tbody) return;
 
-                const visibleCheckboxes = Array.from(tbody.querySelectorAll('.leave-checkbox')).filter(checkbox => {
+                const visibleCheckboxes = Array.from(tbody.querySelectorAll(checkboxSelector)).filter(checkbox => {
                     const row = checkbox.closest('tr');
-                    return row && row.style.display !== 'none';
+                    return row && row.style.display !== 'none' && !row.classList.contains('hidden');
                 });
                 const selectedCount = visibleCheckboxes.filter(checkbox => checkbox.checked).length;
                 masterCheckbox.checked = visibleCheckboxes.length > 0 && selectedCount === visibleCheckboxes.length;
@@ -26062,12 +26097,16 @@ async function loadAdminEmployees() {
                 masterCheckbox.disabled = visibleCheckboxes.length === 0;
             }
 
+            function syncSelectAllLeaveCheckbox() {
+                syncSelectAllCheckbox_('select-all-leave', 'admin-leave-table-body', '.leave-checkbox');
+            }
+
             function toggleSelectAllLeave(selectAllCheckbox) {
                 const tbody = document.getElementById('admin-leave-table-body');
                 const checkboxes = tbody
                     ? Array.from(tbody.querySelectorAll('.leave-checkbox')).filter(checkbox => {
                         const row = checkbox.closest('tr');
-                        return row && row.style.display !== 'none';
+                        return row && row.style.display !== 'none' && !row.classList.contains('hidden');
                     })
                     : [];
                 checkboxes.forEach(cb => {
@@ -26105,21 +26144,25 @@ async function loadAdminEmployees() {
                     selectedLeaveCount.classList.toggle('hidden', selectedLeaveItems.size === 0);
                 }
                 syncSelectAllLeaveCheckbox();
+                const pendingCorrCount = Array.from(selectedCorrectionItems).filter(it => it.isPending !== false).length;
+                const approvedCorrCount = Array.from(selectedCorrectionItems).filter(it => it.isPending === false).length;
                 if (approveCorrectionBtn) {
-                    approveCorrectionBtn.disabled = selectedCorrectionItems.size === 0;
+                    approveCorrectionBtn.disabled = pendingCorrCount === 0;
                 }
                 if (rejectCorrectionBtn) {
-                    rejectCorrectionBtn.disabled = selectedCorrectionItems.size === 0;
+                    rejectCorrectionBtn.disabled = pendingCorrCount === 0;
                 }
                 if (reapplyCorrectionBtn) {
-                    reapplyCorrectionBtn.disabled = selectedCorrectionItems.size === 0;
+                    reapplyCorrectionBtn.disabled = approvedCorrCount === 0;
                 }
+                syncSelectAllCheckbox_('select-all-correction', 'admin-correction-table-body', '.correction-checkbox');
                 if (approveAdvanceBtn) {
                     approveAdvanceBtn.disabled = selectedAdvanceItems.size === 0;
                 }
                 if (rejectAdvanceBtn) {
                     rejectAdvanceBtn.disabled = selectedAdvanceItems.size === 0;
                 }
+                syncSelectAllCheckbox_('select-all-advance', 'admin-advance-table-body', '.advance-checkbox');
             }
 
             // Batch functions for advance
@@ -26138,7 +26181,13 @@ async function loadAdminEmployees() {
             }
 
             function toggleSelectAllAdvance(selectAllCheckbox) {
-                const checkboxes = document.querySelectorAll('.advance-checkbox');
+                const tbody = document.getElementById('admin-advance-table-body');
+                const checkboxes = tbody
+                    ? Array.from(tbody.querySelectorAll('.advance-checkbox')).filter(cb => {
+                        const row = cb.closest('tr');
+                        return row && row.style.display !== 'none' && !row.classList.contains('hidden');
+                    })
+                    : [];
                 checkboxes.forEach(cb => {
                     cb.checked = selectAllCheckbox.checked;
                     const id = cb.dataset.id || '';
@@ -27235,41 +27284,53 @@ async function loadAdminEmployees() {
                 const empId = checkbox.dataset.empId;
                 const date = checkbox.dataset.date;
                 if (!empId || !date) return;
+                const isPending = checkbox.dataset.pending !== 'false';
                 const key = `${empId}::${date}`;
                 selectedCorrectionItems = new Set(Array.from(selectedCorrectionItems).filter(item => item.key !== key));
                 if (checkbox.checked) {
-                    selectedCorrectionItems.add({ empId, date, key });
+                    selectedCorrectionItems.add({ empId, date, key, isPending });
                 }
                 updateBatchButtons();
             }
 
             function toggleSelectAllCorrection(selectAllCheckbox) {
-                const checkboxes = document.querySelectorAll('.correction-checkbox');
-                if (!selectAllCheckbox.checked) {
-                    checkboxes.forEach(cb => { cb.checked = false; });
-                    selectedCorrectionItems.clear();
-                } else {
-                    checkboxes.forEach(cb => {
-                        cb.checked = true;
-                        const empId = cb.dataset.empId;
-                        const date = cb.dataset.date;
-                        if (empId && date) {
-                            const key = `${empId}::${date}`;
-                            selectedCorrectionItems = new Set(Array.from(selectedCorrectionItems).filter(item => item.key !== key));
-                            selectedCorrectionItems.add({ empId, date, key });
-                        }
-                    });
-                }
+                const tbody = document.getElementById('admin-correction-table-body');
+                const checkboxes = tbody
+                    ? Array.from(tbody.querySelectorAll('.correction-checkbox')).filter(cb => {
+                        const row = cb.closest('tr');
+                        return row && row.style.display !== 'none' && !row.classList.contains('hidden');
+                    })
+                    : [];
+                checkboxes.forEach(cb => {
+                    cb.checked = selectAllCheckbox.checked;
+                    const empId = cb.dataset.empId;
+                    const date = cb.dataset.date;
+                    if (!empId || !date) return;
+                    const isPending = cb.dataset.pending !== 'false';
+                    const key = `${empId}::${date}`;
+                    selectedCorrectionItems = new Set(Array.from(selectedCorrectionItems).filter(item => item.key !== key));
+                    if (cb.checked) {
+                        selectedCorrectionItems.add({ empId, date, key, isPending });
+                    }
+                });
                 updateBatchButtons();
             }
 
             function batchApproveCorrection() {
-                if (selectedCorrectionItems.size === 0) return;
+                const pendingItems = Array.from(selectedCorrectionItems).filter(it => it.isPending !== false);
+                if (pendingItems.length === 0) {
+                    showToast('⚠️ กรุณาเลือกรายการคำขอแก้ไขเวลาที่สถานะรออนุมัติ', 'warning');
+                    return;
+                }
                 openBatchDecisionModal('correction', 'approve');
             }
 
             function batchRejectCorrection() {
-                if (selectedCorrectionItems.size === 0) return;
+                const pendingItems = Array.from(selectedCorrectionItems).filter(it => it.isPending !== false);
+                if (pendingItems.length === 0) {
+                    showToast('⚠️ กรุณาเลือกรายการคำขอแก้ไขเวลาที่สถานะรออนุมัติ', 'warning');
+                    return;
+                }
                 openBatchDecisionModal('correction', 'reject');
             }
 
@@ -27314,13 +27375,13 @@ async function loadAdminEmployees() {
             }
 
             async function confirmDecision(isApproved) {
-                showApprovalProcessingOverlay('กำลังตรวจสอบและบันทึกผลการอนุมัติ…', 0, 0);
                 const isUncertainApprovalResponse = response => response && response.status === 'error' && (
                     response.name === 'AbortError' ||
                     response.name === 'TypeError' ||
                     [500, 502, 503, 504].includes(Number(response.code)) ||
                     /timed out|timeout/i.test(String(response.message || ''))
                 );
+                const normalizeApprovalDate = val => String(val || '').trim().slice(0, 10);
                 const note = document.getElementById("admin-decision-note").value.trim();
                 const approverSelect = document.getElementById("admin-decision-approver-select");
                 const loginNameFallback = (employeeData && employeeData["ชื่อ-นามสกุล"])
@@ -27337,17 +27398,29 @@ async function loadAdminEmployees() {
                             return String(row['เลขที่เอกสาร'] || row.doc_id || '').trim() === String(item.docId || '').trim();
                         }
                         if (type === 'correction') {
-                            return String(row['รหัสพนักงาน'] || row.emp_id || '').trim() === String(item.empId || '').trim()
-                                && String(row['วันที่'] || row.date || '').trim() === String(item.date || '').trim();
+                            return String(row['รหัสพนักงาน'] || row.emp_id || '').trim().toUpperCase() === String(item.empId || '').trim().toUpperCase()
+                                && normalizeApprovalDate(row['วันที่'] || row.date) === normalizeApprovalDate(item.date);
                         }
                         return item.id
                             ? String(row.id || '').trim() === String(item.id).trim()
-                            : String(row['รหัสพนักงาน'] || row.emp_id || '').trim() === String(item.empId || '').trim()
-                                && String(row['วันที่เบิก'] || row.request_date || '').trim() === String(item.date || '').trim()
-                                && String(row['จำนวนเงิน'] || row.amount || '') === String(item.amount || '');
+                            : String(row['รหัสพนักงาน'] || row.emp_id || '').trim().toUpperCase() === String(item.empId || '').trim().toUpperCase()
+                                && normalizeApprovalDate(row['วันที่เบิก'] || row.request_date) === normalizeApprovalDate(item.date)
+                                && Number(row['จำนวนเงิน'] ?? row.amount ?? 0) === Number(item.amount ?? 0);
                     });
                     return record ? (record['สถานะ'] || record.status || '') : '';
                 };
+                const refreshCorrectionRelatedViews = async () => {
+                    yearlyMonthDataCache = {};
+                    if (window.__pcDataCache) window.__pcDataCache = {};
+                    window.__attendanceCycleCache = null;
+                    if (typeof loadYearlyAttendanceOverview === 'function') loadYearlyAttendanceOverview();
+                    await loadAllData();
+                    if (typeof loadSheetData === 'function') {
+                        await loadSheetData();
+                        if (typeof refreshActiveTab === 'function') refreshActiveTab();
+                    }
+                };
+                const activeSessionToken = (typeof sessionToken !== 'undefined' && sessionToken) ? sessionToken : undefined;
 
                 if (isBatchOperation && batchOperationType && batchOperationAction) {
                     // Batch through GAS, then confirm the result from refreshed Supabase data.
@@ -27372,14 +27445,17 @@ async function loadAdminEmployees() {
                             status,
                             approvedBy,
                             note,
-                            adminId: currentEmployeeId
+                            adminId: currentEmployeeId,
+                            sessionToken: activeSessionToken
                         });
                     } else if (batchOperationType === 'correction') {
-                        items = Array.from(selectedCorrectionItems).map(it => ({
-                            empId: it.empId,
-                            date: it.date,
-                            rowKey: `${it.empId}::${it.date}`
-                        }));
+                        items = Array.from(selectedCorrectionItems)
+                            .filter(it => it.isPending !== false)
+                            .map(it => ({
+                                empId: it.empId,
+                                date: it.date,
+                                rowKey: `${it.empId}::${it.date}`
+                            }));
                         buildPayload = (item) => ({
                             action: "approveTimeCorrection",
                             empId: item.empId,
@@ -27387,7 +27463,8 @@ async function loadAdminEmployees() {
                             status,
                             approvedBy,
                             note,
-                            adminId: currentEmployeeId
+                            adminId: currentEmployeeId,
+                            sessionToken: activeSessionToken
                         });
                     } else if (batchOperationType === 'advance') {
                         items = Array.from(selectedAdvanceItems).map(it => ({
@@ -27408,7 +27485,8 @@ async function loadAdminEmployees() {
                             status,
                             approvedBy,
                             note,
-                            adminId: currentEmployeeId
+                            adminId: currentEmployeeId,
+                            sessionToken: activeSessionToken
                         });
                     }
 
@@ -27420,338 +27498,337 @@ async function loadAdminEmployees() {
                     }
 
                     const total = items.length;
-                    showToast(`⏳ ${loadingVerb} ${total} รายการ…`, "info");
-                    showApprovalProcessingOverlay(`${loadingVerb}รายการที่เลือก…`, 0, total);
-
-                    // Disable other modal inputs while processing
                     const noteEl = document.getElementById("admin-decision-note");
                     const approverSel = document.getElementById("admin-decision-approver-select");
-                    if (noteEl) noteEl.disabled = true;
-                    if (approverSel) approverSel.disabled = true;
                     const closeBtn = document.querySelector('#admin-decision-modal button[onclick="closeDecisionModal()"]');
-                    if (closeBtn) closeBtn.disabled = true;
+
+                    const clearBatchSelection = (type) => {
+                        if (type === 'leave') {
+                            selectedLeaveItems.clear();
+                            const selectAll = document.getElementById('select-all-leave');
+                            if (selectAll) selectAll.checked = false;
+                            document.querySelectorAll('.leave-checkbox').forEach(cb => cb.checked = false);
+                        } else if (type === 'correction') {
+                            selectedCorrectionItems.clear();
+                            const selectAll = document.getElementById('select-all-correction');
+                            if (selectAll) selectAll.checked = false;
+                            document.querySelectorAll('.correction-checkbox').forEach(cb => cb.checked = false);
+                        } else if (type === 'advance') {
+                            selectedAdvanceItems.clear();
+                            const selectAll = document.getElementById('select-all-advance');
+                            if (selectAll) selectAll.checked = false;
+                            document.querySelectorAll('.advance-checkbox').forEach(cb => cb.checked = false);
+                        }
+                        updateBatchButtons();
+                    };
+
+                    const finalizeBatchFromPersistedCheck = async (type, verifiedCount, extraMsg) => {
+                        clearBatchSelection(type);
+                        closeDecisionModal();
+                        if (verifiedCount === total) {
+                            showToast(`✅ ${baseVerb}สำเร็จทั้งหมด ${verifiedCount}/${total} รายการ`, "success");
+                        } else if (verifiedCount > 0) {
+                            showToast(`⚠️ ${baseVerb}สำเร็จ ${verifiedCount}/${total} รายการ${extraMsg ? '; ' + extraMsg : ''}`, "warning");
+                        } else {
+                            showToast(extraMsg || `⏳ ยังยืนยันผล${baseVerb}ไม่ได้ กรุณาตรวจสอบสถานะรายการก่อนทำซ้ำ`, "warning");
+                        }
+                        updateApprovalStatCards();
+                        if (typeof renderAdminDashboardPending === 'function') renderAdminDashboardPending();
+                        if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
+                        if (verifiedCount > 0 && typeof RealtimeSyncManager !== 'undefined' && RealtimeSyncManager.broadcast) {
+                            const tbl = type === 'leave' ? 'leave_requests' : (type === 'correction' ? 'time_corrections' : 'advance_requests');
+                            RealtimeSyncManager.broadcast(tbl, 'UPDATE', { status });
+                        }
+                        if (verifiedCount > 0 && type === 'correction') {
+                            await refreshCorrectionRelatedViews();
+                        }
+                    };
+
+                    const verifyBatchAfterUncertain = async (type) => {
+                        showToast("⏳ คำขอใช้เวลานาน กำลังตรวจสอบสถานะล่าสุดจากฐานข้อมูล…", "info");
+                        await new Promise(resolve => setTimeout(resolve, 2000));
+                        await loadAdminApprovals();
+                        const verifiedCount = items.filter(it => getPersistedApprovalStatus(type, it) === status).length;
+                        await finalizeBatchFromPersistedCheck(
+                            type,
+                            verifiedCount,
+                            verifiedCount === 0
+                                ? "⏳ ระบบใช้เวลานาน ยังยืนยันผลไม่ได้ กรุณาตรวจสอบสถานะรายการก่อนทำซ้ำ"
+                                : `ยังไม่พบสถานะใหม่ ${total - verifiedCount} รายการ`
+                        );
+                    };
 
                     return withSubmitLock("adminDecision", async () => {
-                        let successCount = 0;
-                        let failedCount = 0;
-                        const failedItems = [];
+                        showToast(`⏳ ${loadingVerb} ${total} รายการ…`, "info");
+                        showApprovalProcessingOverlay(`${loadingVerb}รายการที่เลือก…`, 0, total);
+                        if (noteEl) noteEl.disabled = true;
+                        if (approverSel) approverSel.disabled = true;
+                        if (closeBtn) closeBtn.disabled = true;
 
-                        // Process leave decisions through GAS so terminal-status checks cannot be bypassed.
-                        if (batchOperationType === 'leave' && supabaseClient) {
-                            try {
-                                const docIds = items.map(it => it.docId).filter(Boolean);
-                                const response = await fetchWithTimeout(SERVER_API_URL, {
-                                    method: "POST",
-                                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                                    body: JSON.stringify({
-                                        action: "approveLeave",
-                                        docIds,
-                                        status,
-                                        approvedBy,
-                                        note,
-                                        adminId: currentEmployeeId
-                                    }),
-                                    timeout: 60000
-                                });
-                                if (!response || typeof response !== 'object') {
-                                    throw new Error('ตอบรับจากเซิร์ฟเวอร์ผิดรูปแบบ');
+                        try {
+                            let successCount = 0;
+                            let failedCount = 0;
+                            const failedItems = [];
+
+                            // Process leave decisions through GAS so terminal-status checks cannot be bypassed.
+                            if (batchOperationType === 'leave' && supabaseClient) {
+                                try {
+                                    const docIds = items.map(it => it.docId).filter(Boolean);
+                                    const response = await fetchWithTimeout(SERVER_API_URL, {
+                                        method: "POST",
+                                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                                        body: JSON.stringify({
+                                            action: "approveLeave",
+                                            docIds,
+                                            status,
+                                            approvedBy,
+                                            note,
+                                            adminId: currentEmployeeId,
+                                            sessionToken: activeSessionToken
+                                        }),
+                                        timeout: 60000
+                                    });
+                                    if (!response || typeof response !== 'object') {
+                                        throw new Error('ตอบรับจากเซิร์ฟเวอร์ผิดรูปแบบ');
+                                    }
+                                    if (isUncertainApprovalResponse(response)) {
+                                        await verifyBatchAfterUncertain('leave');
+                                        return;
+                                    }
+                                    const processedDocIds = Array.isArray(response.data && response.data.processedDocIds)
+                                        ? response.data.processedDocIds
+                                        : [];
+                                    const processed = new Set(processedDocIds.map(String));
+                                    await loadAdminApprovals();
+                                    successCount = items.filter(item =>
+                                        processed.has(String(item.docId))
+                                        && getPersistedApprovalStatus('leave', item) === status
+                                    ).length;
+                                    failedCount = total - successCount;
+                                    clearBatchSelection('leave');
+                                    closeDecisionModal();
+                                    if (failedCount === 0) {
+                                        showToast(`✅ ${baseVerb}สำเร็จทั้งหมด ${successCount}/${total} รายการ`, "success");
+                                    } else if (successCount === 0) {
+                                        showToast(`❌ ${baseVerb}ไม่สำเร็จหรือยังไม่พบสถานะใหม่: ${response.message || 'โปรดตรวจสอบสิทธิ์และสถานะในฐานข้อมูล'}`, "error");
+                                    } else {
+                                        showToast(`⚠️ ${baseVerb}สำเร็จ ${successCount}/${total}; ไม่สำเร็จ ${failedCount} รายการ`, "warning");
+                                    }
+                                    updateApprovalStatCards();
+                                    if (typeof renderAdminDashboardPending === 'function') renderAdminDashboardPending();
+                                    if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
+                                    if (successCount > 0 && typeof RealtimeSyncManager !== 'undefined' && RealtimeSyncManager.broadcast) {
+                                        RealtimeSyncManager.broadcast('leave_requests', 'UPDATE', { status });
+                                    }
+                                    return;
+                                } catch (sbBulkLeaveErr) {
+                                    console.warn('[adminDecision batch leave GAS error, falling back to sequential]', sbBulkLeaveErr);
                                 }
-                                const processedDocIds = Array.isArray(response.data && response.data.processedDocIds)
-                                    ? response.data.processedDocIds
-                                    : [];
-                                const processed = new Set(processedDocIds.map(String));
-                                await loadAdminApprovals();
-                                successCount = items.filter(item =>
-                                    processed.has(String(item.docId))
-                                    && getPersistedApprovalStatus('leave', item) === status
-                                ).length;
-                                failedCount = total - successCount;
-                                selectedLeaveItems.clear();
-                                updateBatchButtons();
-                                const selectAllLeave = document.getElementById('select-all-leave');
-                                if (selectAllLeave) selectAllLeave.checked = false;
-                                document.querySelectorAll('.leave-checkbox').forEach(cb => cb.checked = false);
+                            }
 
-                                hideApprovalProcessingOverlay();
-                                closeDecisionModal();
+                            // Process time correction decisions through GAS first so status guard never skips updating time_records.
+                            if (batchOperationType === 'correction' && supabaseClient) {
+                                try {
+                                    const corrBatchPayload = {
+                                        action: "approveTimeCorrection",
+                                        status: status,
+                                        approvedBy: approvedBy,
+                                        note: note,
+                                        adminId: currentEmployeeId,
+                                        sessionToken: activeSessionToken,
+                                        requests: items.map(it => ({ empId: it.empId, date: it.date }))
+                                    };
+                                    const response = await fetchWithTimeout(SERVER_API_URL, {
+                                        method: "POST",
+                                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                                        body: JSON.stringify(corrBatchPayload),
+                                        timeout: 60000
+                                    });
+                                    if (!response || typeof response !== 'object') {
+                                        throw new Error('ตอบรับจากเซิร์ฟเวอร์ผิดรูปแบบ');
+                                    }
+                                    if (isUncertainApprovalResponse(response)) {
+                                        await verifyBatchAfterUncertain('correction');
+                                        return;
+                                    }
+                                    const processedItems = Array.isArray(response.data && response.data.processedItems)
+                                        ? response.data.processedItems
+                                        : null;
+                                    const isAllOk = response.status === 'success';
+                                    const isPartialOk = response.status === 'partial_success';
+                                    if (!isAllOk && !isPartialOk) {
+                                        throw new Error(response.message || 'ไม่สามารถอนุมัติคำขอแก้ไขเวลาได้');
+                                    }
+
+                                    const processedSet = processedItems
+                                        ? new Set(processedItems.map(p => `${p.empId}::${p.date}`))
+                                        : null;
+                                    const serverSucceededItems = processedSet
+                                        ? items.filter(it => processedSet.has(it.rowKey))
+                                        : (isAllOk ? items : []);
+                                    await loadAdminApprovals();
+                                    const succeededItems = serverSucceededItems.filter(it =>
+                                        getPersistedApprovalStatus('correction', it) === status
+                                    );
+                                    successCount = succeededItems.length;
+                                    await finalizeBatchFromPersistedCheck(
+                                        'correction',
+                                        successCount,
+                                        `ไม่สำเร็จ ${Math.max(0, total - successCount)} รายการ`
+                                    );
+                                    return;
+                                } catch (sbBulkCorrErr) {
+                                    console.warn('[adminDecision batch correction GAS error]', sbBulkCorrErr);
+                                    const isTimeoutErr = sbBulkCorrErr.name === 'AbortError' || /timed out|timeout/i.test(String(sbBulkCorrErr.message || ''));
+                                    if (isTimeoutErr) {
+                                        await verifyBatchAfterUncertain('correction');
+                                    } else {
+                                        await loadAdminApprovals();
+                                        closeDecisionModal();
+                                        showToast(`❌ ${baseVerb}แก้ไขเวลาไม่สำเร็จ: ${sbBulkCorrErr.message || sbBulkCorrErr}`, "error");
+                                    }
+                                    return;
+                                }
+                            }
+
+                            if (batchOperationType === 'advance') {
+                                try {
+                                    const response = await fetchWithTimeout(SERVER_API_URL, {
+                                        method: "POST",
+                                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                                        body: JSON.stringify({
+                                            action: "approveAdvance",
+                                            status,
+                                            approvedBy,
+                                            note,
+                                            adminId: currentEmployeeId,
+                                            sessionToken: activeSessionToken,
+                                            requests: items.map(it => ({
+                                                id: it.id || undefined,
+                                                empId: it.empId,
+                                                date: it.date,
+                                                amount: it.amount,
+                                                payCycle: it.payCycle || ''
+                                            }))
+                                        }),
+                                        timeout: 60000
+                                    });
+                                    if (!response || typeof response !== 'object') {
+                                        throw new Error('ตอบรับจากเซิร์ฟเวอร์ผิดรูปแบบ');
+                                    }
+                                    if (isUncertainApprovalResponse(response)) {
+                                        await verifyBatchAfterUncertain('advance');
+                                        return;
+                                    }
+                                    if (!['success', 'partial_success'].includes(response.status)) {
+                                        throw new Error(response.message || 'ตอบรับจากเซิร์ฟเวอร์ผิดรูปแบบ');
+                                    }
+                                    if (!response.data || !Array.isArray(response.data.processedRequests)) {
+                                        throw new Error('เซิร์ฟเวอร์ไม่ส่งผลรายการที่บันทึกกลับมา');
+                                    }
+
+                                    const completedKeys = new Set(response.data.processedRequests.map(req =>
+                                        req.id ? `id::${req.id}` : `${req.empId}::${req.date}::${req.amount}`
+                                    ));
+                                    const serverSucceededItems = items.filter(item => completedKeys.has(item.rowKey));
+                                    await loadAdminApprovals();
+                                    const succeededItems = serverSucceededItems.filter(item =>
+                                        getPersistedApprovalStatus('advance', item) === status
+                                    );
+                                    successCount = succeededItems.length;
+                                    await finalizeBatchFromPersistedCheck(
+                                        'advance',
+                                        successCount,
+                                        response.message || `ไม่สำเร็จ ${Math.max(0, total - successCount)} รายการ`
+                                    );
+                                    return;
+                                } catch (advanceBatchError) {
+                                    console.error('[adminDecision batch advance GAS error]', advanceBatchError);
+                                    const timedOut = advanceBatchError.name === 'AbortError' ||
+                                        /timed out|timeout/i.test(String(advanceBatchError.message || ''));
+                                    if (timedOut) {
+                                        await verifyBatchAfterUncertain('advance');
+                                    } else {
+                                        await loadAdminApprovals();
+                                        closeDecisionModal();
+                                        showToast(`❌ ${baseVerb}เบิกเงินไม่สำเร็จ: ${advanceBatchError.message || advanceBatchError}`, "error");
+                                    }
+                                    return;
+                                }
+                            }
+
+                            try {
+                                for (let i = 0; i < items.length; i++) {
+                                    const idx = i + 1;
+                                    showApprovalProcessingOverlay(`${loadingVerb}รายการที่เลือก…`, idx - 1, total);
+                                    const activeBtn = document.getElementById(activeBtnId);
+                                    if (activeBtn) {
+                                        activeBtn.innerHTML = `<i class="fa-solid fa-spinner animate-spin"></i> ${loadingVerb}… (${idx}/${total})`;
+                                    }
+
+                                    const payload = buildPayload(items[i]);
+                                    console.log(`[adminDecision batch ${idx}/${total}]`, payload);
+
+                                    let response = null;
+                                    try {
+                                        response = await fetchWithTimeout(SERVER_API_URL, {
+                                            method: "POST",
+                                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                                            body: JSON.stringify(payload),
+                                            timeout: 60000
+                                        });
+                                    } catch (netErr) {
+                                        failedCount++;
+                                        failedItems.push({
+                                            ...items[i],
+                                            reason: netErr.name === 'AbortError' || (netErr.message && netErr.message.includes('timeout'))
+                                                ? 'หมดเวลารอคำตอบ กรุณาตรวจสอบสถานะรายการอีกครั้ง'
+                                                : (netErr.message || String(netErr))
+                                        });
+                                        continue;
+                                    }
+
+                                    if (!response || typeof response !== 'object') {
+                                        failedCount++;
+                                        failedItems.push({ ...items[i], reason: 'ตอบรับจากเซิร์ฟเวอร์ผิดรูปแบบ' });
+                                        continue;
+                                    }
+
+                                    if (response.status === 'success' || response.status === 'partial_success' || response.code === 'ALREADY_PROCESSED') {
+                                        successCount++;
+                                        removeApprovalPendingRow(batchOperationType, items[i].rowKey);
+                                    } else {
+                                        failedCount++;
+                                        failedItems.push({ ...items[i], reason: response.message || 'ไม่ทราบสาเหตุ' });
+                                    }
+                                }
+
                                 if (failedCount === 0) {
                                     showToast(`✅ ${baseVerb}สำเร็จทั้งหมด ${successCount}/${total} รายการ`, "success");
                                 } else if (successCount === 0) {
-                                    showToast(`❌ ${baseVerb}ไม่สำเร็จหรือยังไม่พบสถานะใหม่: ${response.message || 'โปรดตรวจสอบสิทธิ์และสถานะในฐานข้อมูล'}`, "error");
+                                    showToast(`❌ ${baseVerb}ล้มเหลวทั้งหมด ${failedCount} รายการ: ${failedItems[0]?.reason || ''}`, "error");
                                 } else {
-                                    showToast(`⚠️ ${baseVerb}สำเร็จ ${successCount}/${total}; ไม่สำเร็จ ${failedCount} รายการ`, "warning");
-                                }
-                                updateApprovalStatCards();
-                                if (typeof renderAdminDashboardPending === 'function') renderAdminDashboardPending();
-                                if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
-                                if (successCount > 0 && typeof RealtimeSyncManager !== 'undefined' && RealtimeSyncManager.broadcast) {
-                                    RealtimeSyncManager.broadcast('leave_requests', 'UPDATE', { status });
+                                    showToast(`⚠️ ${baseVerb}สำเร็จ ${successCount}/${total} รายการ, ล้มเหลว ${failedCount} รายการ`, "warning");
                                 }
 
-                                return;
-                            } catch (sbBulkLeaveErr) {
-                                console.warn('[adminDecision batch leave GAS error, falling back to sequential]', sbBulkLeaveErr);
-                            }
-                        }
-
-                        // Process time correction decisions through GAS first so status guard never skips updating time_records.
-                        if (batchOperationType === 'correction' && supabaseClient) {
-                            try {
-                                const corrBatchPayload = {
-                                    action: "approveTimeCorrection",
-                                    status: status,
-                                    approvedBy: approvedBy,
-                                    note: note,
-                                    adminId: currentEmployeeId,
-                                    requests: items.map(it => ({ empId: it.empId, date: it.date }))
-                                };
-                                const response = await fetchWithTimeout(SERVER_API_URL, {
-                                    method: "POST",
-                                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                                    body: JSON.stringify(corrBatchPayload),
-                                    timeout: 60000
-                                });
-                                if (!response || typeof response !== 'object') {
-                                    throw new Error('ตอบรับจากเซิร์ฟเวอร์ผิดรูปแบบ');
-                                }
-                                const processedItems = Array.isArray(response.data && response.data.processedItems)
-                                    ? response.data.processedItems
-                                    : null;
-                                const isAllOk = response.status === 'success';
-                                const isPartialOk = response.status === 'partial_success';
-                                if (!isAllOk && !isPartialOk) {
-                                    throw new Error(response.message || 'ไม่สามารถอนุมัติคำขอแก้ไขเวลาได้');
-                                }
-
-                                const processedSet = processedItems
-                                    ? new Set(processedItems.map(p => `${p.empId}::${p.date}`))
-                                    : null;
-                                const serverSucceededItems = processedSet
-                                    ? items.filter(it => processedSet.has(it.rowKey))
-                                    : (isAllOk ? items : []);
-                                await loadAdminApprovals();
-                                const succeededItems = serverSucceededItems.filter(it =>
-                                    getPersistedApprovalStatus('correction', it) === status
-                                );
-                                successCount = succeededItems.length;
-                                failedCount = Math.max(0, total - successCount);
-
-                                selectedCorrectionItems.clear();
-                                updateBatchButtons();
-                                const selectAllCorr = document.getElementById('select-all-correction');
-                                if (selectAllCorr) selectAllCorr.checked = false;
-                                document.querySelectorAll('.correction-checkbox').forEach(cb => cb.checked = false);
-
-                                hideApprovalProcessingOverlay();
+                                clearBatchSelection(batchOperationType);
                                 closeDecisionModal();
-                                if (failedCount === 0) {
-                                    showToast(`✅ ${baseVerb}และอัปเดตเวลาใหม่สำเร็จทั้งหมด ${successCount}/${total} รายการ`, "success");
-                                } else {
-                                    showToast(`⚠️ ${baseVerb}สำเร็จ ${successCount}/${total}; ไม่สำเร็จ ${failedCount} รายการ`, "warning");
-                                }
-                                updateApprovalStatCards();
-                                if (typeof renderAdminDashboardPending === 'function') renderAdminDashboardPending();
-                                if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
+
+                                await loadAdminApprovals();
                                 if (typeof RealtimeSyncManager !== 'undefined' && RealtimeSyncManager.broadcast) {
-                                    RealtimeSyncManager.broadcast('time_corrections', 'UPDATE', { status });
+                                    RealtimeSyncManager.broadcast(batchOperationType === 'leave' ? 'leave_requests' : (batchOperationType === 'correction' ? 'time_corrections' : 'advance_requests'), 'UPDATE', { status });
                                 }
-                                if (window.__pcDataCache) window.__pcDataCache = {};
-                                window.__attendanceCycleCache = null;
-                                yearlyMonthDataCache = {};
-                                if (typeof loadYearlyAttendanceOverview === 'function') loadYearlyAttendanceOverview();
-                                if (typeof loadSheetData === 'function' && typeof activeTab !== 'undefined') loadSheetData();
-
-                                return;
-                            } catch (sbBulkCorrErr) {
-                                console.warn('[adminDecision batch correction GAS error]', sbBulkCorrErr);
-                                hideApprovalProcessingOverlay();
-                                await loadAdminApprovals();
-                                showToast(`❌ ${baseVerb}แก้ไขเวลาไม่สำเร็จ: ${sbBulkCorrErr.message || sbBulkCorrErr}`, "error");
-                                return;
+                                if (batchOperationType === 'correction') {
+                                    await refreshCorrectionRelatedViews();
+                                }
+                            } catch (err) {
+                                showToast(`❌ เกิดข้อผิดพลาด: ${err.message || err}`, "error");
                             }
-                        }
-
-                        if (batchOperationType === 'advance') {
-                            try {
-                                const response = await fetchWithTimeout(SERVER_API_URL, {
-                                    method: "POST",
-                                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                                    body: JSON.stringify({
-                                        action: "approveAdvance",
-                                        status,
-                                        approvedBy,
-                                        note,
-                                        adminId: currentEmployeeId,
-                                        requests: items.map(it => ({
-                                            id: it.id || undefined,
-                                            empId: it.empId,
-                                            date: it.date,
-                                            amount: it.amount,
-                                            payCycle: it.payCycle || ''
-                                        }))
-                                    }),
-                                    timeout: 60000
-                                });
-                                if (!response || !['success', 'partial_success'].includes(response.status)) {
-                                    throw new Error(response && response.message ? response.message : 'ตอบรับจากเซิร์ฟเวอร์ผิดรูปแบบ');
-                                }
-                                if (!response.data || !Array.isArray(response.data.processedRequests)) {
-                                    throw new Error('เซิร์ฟเวอร์ไม่ส่งผลรายการที่บันทึกกลับมา');
-                                }
-
-                                const completedKeys = new Set(response.data.processedRequests.map(req =>
-                                    req.id ? `id::${req.id}` : `${req.empId}::${req.date}::${req.amount}`
-                                ));
-                                const serverSucceededItems = items.filter(item => completedKeys.has(item.rowKey));
-                                await loadAdminApprovals();
-                                const succeededItems = serverSucceededItems.filter(item =>
-                                    getPersistedApprovalStatus('advance', item) === status
-                                );
-                                successCount = succeededItems.length;
-                                failedCount = total - successCount;
-                                selectedAdvanceItems.clear();
-                                updateBatchButtons();
-                                hideApprovalProcessingOverlay();
-                                closeDecisionModal();
-                                if (failedCount === 0) {
-                                    showToast(`✅ ${baseVerb}สำเร็จทั้งหมด ${successCount}/${total} รายการ`, "success");
-                                } else {
-                                    showToast(`⚠️ ${baseVerb}สำเร็จ ${successCount}/${total}; ${response.message || `ไม่สำเร็จ ${failedCount} รายการ`}`, "warning");
-                                }
-                                if (successCount > 0 && typeof RealtimeSyncManager !== 'undefined' && RealtimeSyncManager.broadcast) {
-                                    RealtimeSyncManager.broadcast('advance_requests', 'UPDATE', { status });
-                                }
-                                updateApprovalStatCards();
-                                if (typeof renderAdminDashboardPending === 'function') renderAdminDashboardPending();
-                                if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
-                                return;
-                            } catch (advanceBatchError) {
-                                console.error('[adminDecision batch advance GAS error]', advanceBatchError);
-                                hideApprovalProcessingOverlay();
-                                await loadAdminApprovals();
-                                const timedOut = advanceBatchError.name === 'AbortError' ||
-                                    (advanceBatchError.message && advanceBatchError.message.includes('timeout'));
-                                showToast(timedOut
-                                    ? '⏳ ระบบใช้เวลานาน จึงยังยืนยันผลไม่ได้ ตรวจสอบสถานะรายการอีกครั้ง'
-                                    : `❌ ${baseVerb}เบิกเงินไม่สำเร็จ: ${advanceBatchError.message || advanceBatchError}`, timedOut ? "warning" : "error");
-                                return;
-                            }
-                        }
-
-                        try {
-                            for (let i = 0; i < items.length; i++) {
-                                const idx = i + 1;
-                                showApprovalProcessingOverlay(`${loadingVerb}รายการที่เลือก…`, idx - 1, total);
-                                // Update button label to show progress
-                                const activeBtn = document.getElementById(activeBtnId);
-                                if (activeBtn) {
-                                    activeBtn.innerHTML = `<i class="fa-solid fa-spinner animate-spin"></i> ${loadingVerb}… (${idx}/${total})`;
-                                }
-
-                                const payload = buildPayload(items[i]);
-                                console.log(`[adminDecision batch ${idx}/${total}]`, payload);
-
-                                let response = null;
-                                try {
-                                    response = await fetchWithTimeout(SERVER_API_URL, {
-                                        method: "POST",
-                                        body: JSON.stringify(payload),
-                                        timeout: 60000
-                                    });
-                                } catch (netErr) {
-                                    failedCount++;
-                                    failedItems.push({
-                                        ...items[i],
-                                        reason: netErr.name === 'AbortError' || (netErr.message && netErr.message.includes('timeout'))
-                                            ? 'หมดเวลารอคำตอบ กรุณาตรวจสอบสถานะรายการอีกครั้ง'
-                                            : (netErr.message || String(netErr))
-                                    });
-                                    continue;
-                                }
-
-                                if (!response || typeof response !== 'object') {
-                                    failedCount++;
-                                    failedItems.push({ ...items[i], reason: 'ตอบรับจากเซิร์ฟเวอร์ผิดรูปแบบ' });
-                                    continue;
-                                }
-
-                                if (response.status === 'success' || response.status === 'partial_success' || response.code === 'ALREADY_PROCESSED') {
-                                    successCount++;
-                                    removeApprovalPendingRow(batchOperationType, items[i].rowKey);
-                                } else {
-                                    failedCount++;
-                                    failedItems.push({ ...items[i], reason: response.message || 'ไม่ทราบสาเหตุ' });
-                                }
-                            }
-
-                            // Restore form / close button state
-                            if (noteEl) noteEl.disabled = false;
-                            if (approverSel) approverSel.disabled = false;
-                            if (closeBtn) closeBtn.disabled = false;
-
-                            // Summary toast
-                            if (failedCount === 0) {
-                                showToast(`✅ ${baseVerb}สำเร็จทั้งหมด ${successCount}/${total} รายการ`, "success");
-                            } else if (successCount === 0) {
-                                showToast(`❌ ${baseVerb}ล้มเหลวทั้งหมด ${failedCount} รายการ: ${failedItems[0]?.reason || ''}`, "error");
-                            } else {
-                                showToast(`⚠️ ${baseVerb}สำเร็จ ${successCount}/${total} รายการ, ล้มเหลว ${failedCount} รายการ`, "warning");
-                            }
-
-                            // Clear selection + checkboxes
-                            if (batchOperationType === 'leave') selectedLeaveItems.clear();
-                            if (batchOperationType === 'correction') selectedCorrectionItems.clear();
-                            if (batchOperationType === 'advance') selectedAdvanceItems.clear();
-                            updateBatchButtons();
-
-                            if (batchOperationType === 'leave') {
-                                const selectAllLeave = document.getElementById('select-all-leave');
-                                if (selectAllLeave) selectAllLeave.checked = false;
-                                const leaveCheckboxes = document.querySelectorAll('.leave-checkbox');
-                                leaveCheckboxes.forEach(cb => cb.checked = false);
-                            } else if (batchOperationType === 'correction') {
-                                const selectAllCorrection = document.getElementById('select-all-correction');
-                                if (selectAllCorrection) selectAllCorrection.checked = false;
-                                const correctionCheckboxes = document.querySelectorAll('.correction-checkbox');
-                                correctionCheckboxes.forEach(cb => cb.checked = false);
-                            } else if (batchOperationType === 'advance') {
-                                const selectAllAdvance = document.getElementById('select-all-advance');
-                                if (selectAllAdvance) selectAllAdvance.checked = false;
-                                const advanceCheckboxes = document.querySelectorAll('.advance-checkbox');
-                                advanceCheckboxes.forEach(cb => cb.checked = false);
-                            }
-
-                            // Now close modal (only after every item finished)
-                            hideApprovalProcessingOverlay();
-                            closeDecisionModal();
-
-                            // Always reload pending list from Supabase to stay in sync
-                            // (removeApprovalPendingRow may fail for duplicate rows or key mismatches)
-                            await loadAdminApprovals();
-                            if (typeof RealtimeSyncManager !== 'undefined' && RealtimeSyncManager.broadcast) {
-                                RealtimeSyncManager.broadcast(batchOperationType === 'leave' ? 'leave_requests' : (batchOperationType === 'correction' ? 'time_corrections' : 'advance_requests'), 'UPDATE', { status });
-                            }
-                            if (batchOperationType === 'correction') {
-                                yearlyMonthDataCache = {};
-                                // 🔧 เด้มเดียวกับชุดอนุมัติทีละรายการ: ล้าง client-cache ของ Matrix/ต้นทุน
-                                //    (__pcDataCache 2 นาที) แล้วรีเฟรชแท็บที่เปิดอยู่ เพื่อให้เวลา/สถานะใหม่โชว์ทันที
-                                if (window.__pcDataCache) window.__pcDataCache = {};
-                                window.__attendanceCycleCache = null;
-                                if (typeof loadYearlyAttendanceOverview === 'function') {
-                                    loadYearlyAttendanceOverview();
-                                }
-                                if (typeof loadAllData === 'function') await loadAllData();
-                                if (typeof loadSheetData === 'function') {
-                                    await loadSheetData();
-                                    if (typeof refreshActiveTab === 'function') refreshActiveTab();
-                                }
-                            }
-                        } catch (err) {
+                        } finally {
                             hideApprovalProcessingOverlay();
                             if (noteEl) noteEl.disabled = false;
                             if (approverSel) approverSel.disabled = false;
                             if (closeBtn) closeBtn.disabled = false;
-                            showToast(`❌ เกิดข้อผิดพลาด: ${err.message || err}`, "error");
                         }
                     }, {
                         buttonId: activeBtnId,
@@ -27762,9 +27839,7 @@ async function loadAdminEmployees() {
                     // Handle single operation
                     const { type, data, action } = adminCurrentDecisionData;
                     let url = SERVER_API_URL; // Define url like original code
-                    let payload = { approvedBy, note, adminId: currentEmployeeId };
-
-                    showToast("⏳ กำลังบันทึกการตัดสินใจลงฐานข้อมูล…", "info");
+                    let payload = { approvedBy, note, adminId: currentEmployeeId, sessionToken: activeSessionToken };
 
                     const approvedStatus = action === 'ปฏิเสธ' ? 'ไม่อนุมัติ' : action;
 
@@ -27787,66 +27862,26 @@ async function loadAdminEmployees() {
                         payload.status = approvedStatus;
                     }
 
-                    return withSubmitLock("adminDecision", async () => {
-                        try {
-                            // 🔒 สำหรับคำขอแก้ไขเวลา (correction): ต้องให้ GAS adminApproveTimeCorrection() ทำงานก่อน
-                            // ห้ามเขียน time_corrections.status = 'อนุมัติแล้ว' ลง Supabase ล่วงหน้า เพราะ GAS จะเห็นว่าสถานะไม่ใช่ 'รออนุมัติ' แล้วข้ามการอัปเดตเวลาใหม่ลง time_records!
-                            // (ปล่อยให้ตกลงไปเรียก fetchWithTimeout(url, payload) ด้านล่างโดยตรง และเมื่อสำเร็จจะล้าง cache / รีเฟรชตารางให้ทันที)
-
-                            console.log('[adminDecision] payload:', payload);
-                            const response = await fetchWithTimeout(url, {
-                                method: "POST",
-                                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                                body: JSON.stringify(payload),
-                                timeout: 60000
+                    const verificationItem = type === 'leave'
+                        ? { docId: data["เลขที่เอกสาร"] || data.doc_id }
+                        : (type === 'correction'
+                            ? { empId: data["รหัสพนักงาน"] || data.emp_id, date: data["วันที่"] || data.date }
+                            : {
+                                id: data.id || data["id"],
+                                empId: data["รหัสพนักงาน"] || data.emp_id,
+                                date: data["วันที่เบิก"] || data.request_date,
+                                amount: data["จำนวนเงิน"] || data.amount
                             });
 
-                            console.log('[adminDecision] response:', response);
-                            const handleApprovalSuccess = async () => {
+                    return withSubmitLock("adminDecision", async () => {
+                        showApprovalProcessingOverlay('กำลังตรวจสอบและบันทึกผลการอนุมัติ…', 0, 0);
+                        showToast("⏳ กำลังบันทึกการตัดสินใจลงฐานข้อมูล…", "info");
+                        try {
+                            const handleApprovalSuccess = async (skipReload) => {
                                 hideApprovalProcessingOverlay();
-                                // ⚡ Direct Supabase Sync: ถ้าเป็นการอนุมัติคำขอแก้เวลา ให้อัปเดต time_records ทันที
-                                if (false && type === 'correction' && (approvedStatus === 'อนุมัติแล้ว' || approvedStatus === 'Approved') && supabaseClient) {
-                                    try {
-                                        const empId = data["รหัสพนักงาน"];
-                                        const date = data["วันที่"];
-                                        const tIn = data["เวลาเข้าใหม่"] || data["new_time_in"];
-                                        const tOut = data["เวลาออกใหม่"] || data["new_time_out"];
-                                        const { data: exRec } = await supabaseClient.from('time_records').select('id, time_in, time_out, original_time_in, original_time_out').eq('emp_id', empId).eq('date', date).limit(1);
-                                        const oldIn = (exRec && exRec[0]) ? (exRec[0].original_time_in || exRec[0].time_in || null) : (data["เวลาเข้าเดิม"] || data["old_time_in"] || null);
-                                        const oldOut = (exRec && exRec[0]) ? (exRec[0].original_time_out || exRec[0].time_out || null) : (data["เวลาออกเดิม"] || data["old_time_out"] || null);
-
-                                        const updatePayload = {
-                                            emp_id: empId,
-                                            date: date,
-                                            time_in: tIn ? (tIn.length === 5 ? tIn + ':00' : tIn) : null,
-                                            time_out: tOut ? (tOut.length === 5 ? tOut + ':00' : tOut) : null,
-                                            original_time_in: oldIn,
-                                            original_time_out: oldOut,
-                                            is_edited: true,
-                                            source: 'Time Correction',
-                                            updated_at: new Date().toISOString()
-                                        };
-                                        if (exRec && exRec.length > 0) {
-                                            await supabaseClient.from('time_records').update(updatePayload).eq('id', exRec[0].id);
-                                        } else {
-                                            updatePayload.status = 'ปกติ';
-                                            updatePayload.status_key = 'W';
-                                            await supabaseClient.from('time_records').insert(updatePayload);
-                                        }
-                                    } catch (e) { console.warn('Direct time_records update:', e); }
+                                if (!skipReload) {
+                                    await loadAdminApprovals();
                                 }
-
-                                await loadAdminApprovals();
-                                const verificationItem = type === 'leave'
-                                    ? { docId: data["เลขที่เอกสาร"] || data.doc_id }
-                                    : (type === 'correction'
-                                        ? { empId: data["รหัสพนักงาน"] || data.emp_id, date: data["วันที่"] || data.date }
-                                        : {
-                                            id: data.id || data["id"],
-                                            empId: data["รหัสพนักงาน"] || data.emp_id,
-                                            date: data["วันที่เบิก"] || data.request_date,
-                                            amount: data["จำนวนเงิน"] || data.amount
-                                        });
                                 const persistedStatus = getPersistedApprovalStatus(type, verificationItem);
                                 if (persistedStatus !== approvedStatus) {
                                     showToast(`❌ ฐานข้อมูลยังยืนยันสถานะ "${approvedStatus}" ไม่ได้ (สถานะล่าสุด: ${persistedStatus || 'ไม่พบรายการ'})`, "error");
@@ -27864,20 +27899,7 @@ async function loadAdminEmployees() {
                                 }
 
                                 if (type === 'correction') {
-                                    yearlyMonthDataCache = {};
-                                    // 🔧 Matrix/ต้นทุนอ่าน time_records ตรงจาก Supabase แต่มี client-cache 2 นาที
-                                    //    (window.__pcDataCache) → ต้องล้าง cache ก่อนโหลดใหม่ ไม่งั้นอนุมัติแล้ว
-                                    //    ตารางแผ่นสถิติ (Matrix Timesheet) ยังโชว์เวลา/สถานะเดิม
-                                    if (window.__pcDataCache) window.__pcDataCache = {};
-                                    window.__attendanceCycleCache = null;
-                                    if (typeof loadYearlyAttendanceOverview === 'function') {
-                                        loadYearlyAttendanceOverview();
-                                    }
-                                    await loadAllData();
-                                    if (typeof loadSheetData === 'function') {
-                                        await loadSheetData();
-                                        if (typeof refreshActiveTab === 'function') refreshActiveTab();
-                                    }
+                                    await refreshCorrectionRelatedViews();
                                 }
                             };
                             const handleUncertainApprovalOutcome = async () => {
@@ -27885,24 +27907,24 @@ async function loadAdminEmployees() {
                                 showToast("⏳ คำขอใช้เวลานาน กำลังตรวจสอบสถานะ…", "info");
                                 await new Promise(resolve => setTimeout(resolve, 2000));
                                 await loadAdminApprovals();
-                                const verificationItem = type === 'leave'
-                                    ? { docId: data["เลขที่เอกสาร"] || data.doc_id }
-                                    : (type === 'correction'
-                                        ? { empId: data["รหัสพนักงาน"] || data.emp_id, date: data["วันที่"] || data.date }
-                                        : {
-                                            id: data.id || data["id"],
-                                            empId: data["รหัสพนักงาน"] || data.emp_id,
-                                            date: data["วันที่เบิก"] || data.request_date,
-                                            amount: data["จำนวนเงิน"] || data.amount
-                                        });
                                 if (getPersistedApprovalStatus(type, verificationItem) === approvedStatus) {
-                                    await handleApprovalSuccess();
+                                    await handleApprovalSuccess(true);
                                     return;
                                 }
                                 updateApprovalStatCards();
                                 closeDecisionModal();
                                 showToast("⏳ ยังยืนยันผลไม่ได้ กรุณาตรวจสอบสถานะรายการก่อนทำซ้ำ", "warning");
                             };
+
+                            console.log('[adminDecision] payload:', payload);
+                            const response = await fetchWithTimeout(url, {
+                                method: "POST",
+                                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                                body: JSON.stringify(payload),
+                                timeout: 60000
+                            });
+
+                            console.log('[adminDecision] response:', response);
                             if (!response || typeof response !== 'object') {
                                 hideApprovalProcessingOverlay();
                                 showToast("❌ ตอบรับจากเซิร์ฟเวอร์ผิดรูปแบบ", "error");
@@ -27910,10 +27932,10 @@ async function loadAdminEmployees() {
                             } else if (isUncertainApprovalResponse(response)) {
                                 await handleUncertainApprovalOutcome();
                             } else if (response.status === 'success') {
-                                await handleApprovalSuccess();
+                                await handleApprovalSuccess(false);
                             } else if (response.code === 'ALREADY_PROCESSED') {
                                 // ✅ ถูกอนุมัติไปแล้ว — treat as success, ลบ row ออก
-                                await handleApprovalSuccess();
+                                await handleApprovalSuccess(false);
                             } else {
                                 hideApprovalProcessingOverlay();
                                 showToast(`❌ พิจารณาล้มเหลว: ${response.message || 'ไม่ทราบสาเหตุ'}${response.code ? ' (' + response.code + ')' : ''}`, "error");
@@ -27923,17 +27945,28 @@ async function loadAdminEmployees() {
                             hideApprovalProcessingOverlay();
                             console.error('[adminDecision] Error:', err);
                             // Timeout does not confirm whether the server committed the decision.
-                            if (err.name === 'AbortError' || (err.message && err.message.includes('timeout'))) {
+                            if (err.name === 'AbortError' || (err.message && /timed out|timeout/i.test(err.message))) {
                                 showToast("⏳ คำขอใช้เวลานาน กำลังตรวจสอบสถานะ…", "info");
                                 await new Promise(r => setTimeout(r, 2000));
                                 await loadAdminApprovals();
-                                updateApprovalStatCards();
-                                closeDecisionModal();
-                                showToast("⏳ ยังยืนยันผลไม่ได้ กรุณาตรวจสอบสถานะรายการก่อนทำซ้ำ", "warning");
+                                if (getPersistedApprovalStatus(type, verificationItem) === approvedStatus) {
+                                    showToast(`✅ พิจารณาคำร้องเสร็จสิ้น`, "success");
+                                    closeDecisionModal();
+                                    updateApprovalStatCards();
+                                    if (typeof renderAdminDashboardPending === 'function') renderAdminDashboardPending();
+                                    if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
+                                    if (type === 'correction') await refreshCorrectionRelatedViews();
+                                } else {
+                                    updateApprovalStatCards();
+                                    closeDecisionModal();
+                                    showToast("⏳ ยังยืนยันผลไม่ได้ กรุณาตรวจสอบสถานะรายการก่อนทำซ้ำ", "warning");
+                                }
                             } else {
                                 showToast(`❌ เกิดข้อผิดพลาด: ${err.message || err}`, "error");
                                 await loadAdminApprovals();
                             }
+                        } finally {
+                            hideApprovalProcessingOverlay();
                         }
                     }, {
                         buttonId: action === 'อนุมัติแล้ว' ? "admin-decision-approve-btn" : "admin-decision-reject-btn",
@@ -30676,9 +30709,11 @@ function closeEmployeeModal() {
                             // Auto-approve
                             const approveRes = await fetchWithTimeout(SERVER_API_URL, {
                                 method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
+                                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                                 body: JSON.stringify({
                                     action: 'approveTimeCorrection',
+                                    adminId: currentEmployeeId,
+                                    sessionToken: sessionToken || undefined,
                                     empId: empId,
                                     date: date,
                                     status: 'อนุมัติแล้ว',
