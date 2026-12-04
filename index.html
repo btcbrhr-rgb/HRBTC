@@ -27315,6 +27315,12 @@ async function loadAdminEmployees() {
 
             async function confirmDecision(isApproved) {
                 showApprovalProcessingOverlay('กำลังตรวจสอบและบันทึกผลการอนุมัติ…', 0, 0);
+                const isUncertainApprovalResponse = response => response && response.status === 'error' && (
+                    response.name === 'AbortError' ||
+                    response.name === 'TypeError' ||
+                    [500, 502, 503, 504].includes(Number(response.code)) ||
+                    /timed out|timeout/i.test(String(response.message || ''))
+                );
                 const note = document.getElementById("admin-decision-note").value.trim();
                 const approverSelect = document.getElementById("admin-decision-approver-select");
                 const loginNameFallback = (employeeData && employeeData["ชื่อ-นามสกุล"])
@@ -27874,10 +27880,35 @@ async function loadAdminEmployees() {
                                     }
                                 }
                             };
+                            const handleUncertainApprovalOutcome = async () => {
+                                hideApprovalProcessingOverlay();
+                                showToast("⏳ คำขอใช้เวลานาน กำลังตรวจสอบสถานะ…", "info");
+                                await new Promise(resolve => setTimeout(resolve, 2000));
+                                await loadAdminApprovals();
+                                const verificationItem = type === 'leave'
+                                    ? { docId: data["เลขที่เอกสาร"] || data.doc_id }
+                                    : (type === 'correction'
+                                        ? { empId: data["รหัสพนักงาน"] || data.emp_id, date: data["วันที่"] || data.date }
+                                        : {
+                                            id: data.id || data["id"],
+                                            empId: data["รหัสพนักงาน"] || data.emp_id,
+                                            date: data["วันที่เบิก"] || data.request_date,
+                                            amount: data["จำนวนเงิน"] || data.amount
+                                        });
+                                if (getPersistedApprovalStatus(type, verificationItem) === approvedStatus) {
+                                    await handleApprovalSuccess();
+                                    return;
+                                }
+                                updateApprovalStatCards();
+                                closeDecisionModal();
+                                showToast("⏳ ยังยืนยันผลไม่ได้ กรุณาตรวจสอบสถานะรายการก่อนทำซ้ำ", "warning");
+                            };
                             if (!response || typeof response !== 'object') {
                                 hideApprovalProcessingOverlay();
                                 showToast("❌ ตอบรับจากเซิร์ฟเวอร์ผิดรูปแบบ", "error");
                                 await loadAdminApprovals();
+                            } else if (isUncertainApprovalResponse(response)) {
+                                await handleUncertainApprovalOutcome();
                             } else if (response.status === 'success') {
                                 await handleApprovalSuccess();
                             } else if (response.code === 'ALREADY_PROCESSED') {
