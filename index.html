@@ -19718,17 +19718,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     (async () => {
                         try { if (typeof fetchAdminEmployeeList === 'function') await fetchAdminEmployeeList(); } catch (e) { console.warn('[AdminPrefetch] fetchAdminEmployeeList error:', e); }
                         try { if (typeof loadAdminApprovals === 'function' && !adminApprovalsLoadedOnce) await loadAdminApprovals(); } catch (e) { console.warn('[AdminPrefetch] loadAdminApprovals error:', e); }
-                        // ⚡ ประวัติการอนุมัติ 3 หมวด — โหลดจาก Supabase โดยตรง (รวมไว้ใน prefetch ให้พร้อมดูทันที)
-                        //    ถ้าตารางรวมถูกเรนเดอร์ครบแล้ว ฟังก์ชันจะข้าม append กันแถวซ้ำ (ดู dedup ใน loadAdminApprovalResults)
-                        const approvalResultPrefetches = [
-                            ['approve-leave', 'leave'],
-                            ['approve-correction', 'correction'],
-                            ['approve-advance', 'advance']
-                        ];
-                        for (const [menuId, typeName] of approvalResultPrefetches) {
-                            if (!hasAdminMenuPermission(menuId)) continue;
-                            try { if (typeof loadAdminApprovalResults === 'function') await loadAdminApprovalResults(typeName); } catch (e) { console.warn('[AdminPrefetch] loadAdminApprovalResults(' + typeName + ') error:', e); }
-                        }
+                        // loadAdminApprovals already loads the selected accounting cycle, including completed rows.
+                        // All-time approval history is loaded only when its dedicated history menu is opened.
                     })();
                 }, 300);
 
@@ -21905,9 +21896,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     }
                 }
 
-                // ✅ โหลดข้อมูลทั้งสองส่วนเสมอ (pending + results)
+                // The unified approval loader already renders the selected accounting cycle.
                 loadAdminApprovals();
-                loadAdminApprovalResults(type);
             }
 
             async function reapplyTimeCorrection(recordData) {
