@@ -2349,24 +2349,21 @@
                             <p id="notification-cycle-range" class="mt-2 text-sm font-semibold text-slate-900">...</p>
                         </div>
                         <div id="notification-inbox-section">
-                            <div class="flex items-center justify-between gap-3 mb-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                                 <p class="text-xs uppercase tracking-[0.2em] text-slate-400 font-semibold">
-                                    รายการแจ้งเตือนล่าสุด</p>
-                                <button type="button" id="notification-mark-all-read-btn" onclick="markAllNotificationsRead()"
-                                    class="hidden min-h-8 rounded-lg px-2 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-50">
-                                    อ่านทั้งหมดแล้ว
-                                </button>
-                            </div>
-                            <div id="notification-inbox-list" class="space-y-2.5"></div>
-                        </div>
-                        <div>
-                            <div class="flex items-center justify-between gap-3 mb-3">
-                                <div>
-                                    <p class="text-xs uppercase tracking-[0.2em] text-slate-400 font-semibold">
-                                        การแจ้งเตือนเดือนนี้</p>
+                                    รายการแจ้งเตือน</p>
+                                <div class="flex items-center gap-1.5">
+                                    <button type="button" id="notification-mark-all-read-btn" onclick="markAllNotificationsRead()"
+                                        class="hidden min-h-8 rounded-lg px-2 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-50">
+                                        อ่านทั้งหมด
+                                    </button>
+                                    <button type="button" id="notification-clear-all-btn" onclick="clearAllNotifications()"
+                                        class="hidden min-h-8 rounded-lg px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50">
+                                        <i class="fa-solid fa-trash-can mr-1" aria-hidden="true"></i>ล้างข้อความ
+                                    </button>
                                 </div>
                             </div>
-                            <div id="notification-reminders" class="space-y-3"></div>
+                            <div id="notification-unified-list" class="space-y-2.5"></div>
                         </div>
                         <div>
                             <div class="flex items-center justify-between gap-3 mb-3">
@@ -15186,8 +15183,24 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     : {};
             }
 
+            function getClearedPushIdsMap() {
+                const readState = getNotificationReadState();
+                return (readState && typeof readState.clearedPushIds === 'object' && readState.clearedPushIds)
+                    ? readState.clearedPushIds
+                    : {};
+            }
+
+            function getVisiblePushInboxItems() {
+                const cleared = getClearedPushIdsMap();
+                return (Array.isArray(_pushInboxItems) ? _pushInboxItems : []).filter(item =>
+                    item && item.id && !cleared[String(item.id)]
+                );
+            }
+
             function isPushInboxItemUnread(item) {
                 if (!item || !item.id || !String(currentEmployeeId || '').trim()) return false;
+                const cleared = getClearedPushIdsMap();
+                if (cleared[String(item.id)]) return false;
                 const readMap = getPushInboxReadMap();
                 return !readMap[String(item.id)];
             }
@@ -15238,50 +15251,122 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
             }
 
-            function renderPushInboxList() {
-                const listEl = document.getElementById('notification-inbox-list');
-                const items = Array.isArray(_pushInboxItems) ? _pushInboxItems : [];
-                let unread = 0;
-                items.forEach(item => {
-                    if (isPushInboxItemUnread(item)) unread++;
+            function getPushItemVisual(tag) {
+                const t = String(tag || '').toLowerCase();
+                if (t.startsWith('leave-')) return { icon: 'fa-plane-departure', color: 'bg-sky-50 text-sky-700' };
+                if (t.startsWith('advance-')) return { icon: 'fa-hand-holding-dollar', color: 'bg-orange-50 text-orange-700' };
+                if (t.startsWith('payslip-')) return { icon: 'fa-file-invoice-dollar', color: 'bg-emerald-50 text-emerald-700' };
+                if (t.startsWith('announcement-')) return { icon: 'fa-bullhorn', color: 'bg-indigo-50 text-indigo-700' };
+                if (t.startsWith('attendance-') || t.startsWith('import-time-') || t.startsWith('correction-')) {
+                    return { icon: 'fa-clock', color: 'bg-cyan-50 text-cyan-700' };
+                }
+                return { icon: 'fa-bell', color: 'bg-blue-50 text-blue-700' };
+            }
+
+            function renderUnifiedNotificationFeed() {
+                const listEl = document.getElementById('notification-unified-list');
+                const clearAllBtn = document.getElementById('notification-clear-all-btn');
+                const pushItems = getVisiblePushInboxItems();
+                const panelReminders = Array.isArray(window.__panelReminderItems) ? window.__panelReminderItems : [];
+
+                let pushUnread = 0;
+                pushItems.forEach(item => {
+                    if (isPushInboxItemUnread(item)) pushUnread++;
                 });
-                _unreadInboxCount = unread;
+                _unreadInboxCount = pushUnread;
+
+                const effectiveReminders = panelReminders.filter(r =>
+                    !(r && r.isEmptyPlaceholder && pushItems.length > 0)
+                );
+
+                const totalVisible = pushItems.length + effectiveReminders.length;
+                if (clearAllBtn) clearAllBtn.classList.toggle('hidden', totalVisible === 0);
 
                 if (listEl) {
-                    if (!items.length) {
-                        listEl.innerHTML = '<div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center text-xs text-slate-400">ยังไม่มีรายการแจ้งเตือน</div>';
+                    if (totalVisible === 0) {
+                        listEl.innerHTML = '<div class="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-400">ไม่มีรายการแจ้งเตือน</div>';
                     } else {
-                        listEl.innerHTML = items.map(item => {
+                        const pushCardsHtml = pushItems.map(item => {
                             const itemUnread = isPushInboxItemUnread(item);
                             const title = escapeHtml(item.title || 'HRBTC');
                             const body = escapeHtml(item.body || '');
                             const timeLabel = escapeHtml(formatPushInboxTime(item.sent_at || item.created_at));
+                            const visual = getPushItemVisual(item.tag);
                             const cardStyle = itemUnread
-                                ? 'border-blue-300 bg-blue-50/90 ring-1 ring-blue-200 hover:bg-blue-100/70'
+                                ? 'border-blue-300 bg-blue-50/95 ring-1 ring-blue-300 hover:bg-blue-100/70'
                                 : 'border-slate-200 bg-white hover:bg-slate-50';
                             const statusPill = itemUnread
-                                ? '<span class="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[9px] font-bold text-white"><span class="h-1.5 w-1.5 rounded-full bg-white"></span>ยังไม่อ่าน</span>'
-                                : '<span class="text-[10px] font-medium text-slate-400">อ่านแล้ว</span>';
+                                ? '<span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[9px] font-bold text-white"><span class="h-1.5 w-1.5 rounded-full bg-white"></span>ยังไม่อ่าน</span>'
+                                : '<span class="shrink-0 text-[10px] font-medium text-slate-400">อ่านแล้ว</span>';
                             const targetPage = getPushInboxTargetPage(item.tag);
                             const actionHint = targetPage
-                                ? '<span class="text-[10px] font-semibold text-blue-700">เปิดดู <i class="fa-solid fa-chevron-right text-[9px]" aria-hidden="true"></i></span>'
+                                ? '<span class="text-[10px] font-semibold text-blue-700">ดูรายละเอียด <i class="fa-solid fa-chevron-right text-[9px]" aria-hidden="true"></i></span>'
                                 : (itemUnread ? '<span class="text-[10px] font-semibold text-blue-700">แตะเพื่อทำเครื่องหมายอ่านแล้ว</span>' : '');
                             return `<button type="button" onclick="handlePushInboxItemClick('${escapeHtml(String(item.id))}')"
-                                class="w-full rounded-xl border ${cardStyle} p-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
-                                <div class="flex items-start justify-between gap-2">
-                                    <p class="text-xs ${itemUnread ? 'font-bold text-slate-900' : 'font-semibold text-slate-700'}">${title}</p>
-                                    ${statusPill}
-                                </div>
-                                ${body ? `<p class="mt-1 text-xs leading-relaxed ${itemUnread ? 'text-slate-700 font-medium' : 'text-slate-500'}">${body}</p>` : ''}
-                                <div class="mt-2 flex items-center justify-between gap-2">
-                                    <span class="text-[10px] text-slate-400">${timeLabel}</span>
-                                    ${actionHint}
+                                class="w-full rounded-xl border ${cardStyle} p-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 touch-manipulation">
+                                <div class="flex items-start gap-3">
+                                    <div class="w-9 h-9 rounded-xl ${visual.color} flex shrink-0 items-center justify-center text-sm">
+                                        <i class="fa-solid ${visual.icon}" aria-hidden="true"></i>
+                                    </div>
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex items-start justify-between gap-2">
+                                            <p class="text-xs ${itemUnread ? 'font-bold text-slate-900' : 'font-semibold text-slate-700'}">${title}</p>
+                                            ${statusPill}
+                                        </div>
+                                        ${body ? `<p class="mt-1 text-xs leading-relaxed ${itemUnread ? 'text-slate-700 font-medium' : 'text-slate-500'}">${body}</p>` : ''}
+                                        <div class="mt-2 flex items-center justify-between gap-2">
+                                            <span class="text-[10px] text-slate-400">${timeLabel}</span>
+                                            ${actionHint}
+                                        </div>
+                                    </div>
                                 </div>
                             </button>`;
-                        }).join('');
+                        });
+
+                        const reminderCardsHtml = effectiveReminders.map(reminder => {
+                            const itemUnread = Boolean(reminder.isUnread);
+                            const title = escapeHtml(reminder.title || '');
+                            const description = escapeHtml(reminder.description || '');
+                            const badge = reminder.badge
+                                ? `<span class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-rose-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">${escapeHtml(reminder.badge)}</span>`
+                                : '';
+                            const cardStyle = itemUnread
+                                ? 'border-blue-300 bg-blue-50/95 ring-1 ring-blue-300 hover:bg-blue-100/70'
+                                : 'border-slate-200 bg-white hover:bg-slate-50';
+                            const statusPill = itemUnread
+                                ? '<span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[9px] font-bold text-white"><span class="h-1.5 w-1.5 rounded-full bg-white"></span>ยังไม่อ่าน</span>'
+                                : (reminder.readKey ? '<span class="shrink-0 text-[10px] font-medium text-slate-400">อ่านแล้ว</span>' : '');
+                            const targetPage = reminder.actionPage || '';
+                            const readKey = reminder.readKey || '';
+                            const actionHint = targetPage
+                                ? '<span class="text-[10px] font-semibold text-blue-700">ดูรายละเอียด <i class="fa-solid fa-chevron-right text-[9px]" aria-hidden="true"></i></span>'
+                                : '';
+                            return `<button type="button" onclick="handlePanelReminderClick('${escapeHtml(targetPage)}', '${escapeHtml(readKey)}')"
+                                class="w-full rounded-xl border ${cardStyle} p-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 touch-manipulation">
+                                <div class="flex items-start gap-3">
+                                    <div class="w-9 h-9 rounded-xl ${reminder.color || 'bg-slate-100 text-slate-700'} flex shrink-0 items-center justify-center text-sm relative">
+                                        <i class="fa-solid ${reminder.icon || 'fa-bell'}" aria-hidden="true"></i>${badge}
+                                    </div>
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex items-start justify-between gap-2">
+                                            <p class="text-xs ${itemUnread ? 'font-bold text-slate-900' : 'font-semibold text-slate-700'}">${title}</p>
+                                            ${statusPill}
+                                        </div>
+                                        <p class="mt-1 text-xs leading-relaxed ${itemUnread ? 'text-slate-700 font-medium' : 'text-slate-500'}">${description}</p>
+                                        ${actionHint ? `<div class="mt-2 flex justify-end">${actionHint}</div>` : ''}
+                                    </div>
+                                </div>
+                            </button>`;
+                        });
+
+                        listEl.innerHTML = pushCardsHtml.concat(reminderCardsHtml).join('');
                     }
                 }
                 updateNotificationBellBadge();
+            }
+
+            function renderPushInboxList() {
+                renderUnifiedNotificationFeed();
             }
 
             function handlePushInboxItemClick(itemId) {
@@ -15294,13 +15379,27 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 pushReads[idKey] = true;
                 readState.pushReads = pushReads;
                 saveNotificationReadState(readState);
-                renderPushInboxList();
+                renderUnifiedNotificationFeed();
 
                 const item = (_pushInboxItems || []).find(row => String(row.id) === idKey);
                 const targetPage = item ? getPushInboxTargetPage(item.tag) : '';
                 if (targetPage) {
                     closeNotificationCenter();
                     navigateTo(targetPage);
+                }
+            }
+
+            function handlePanelReminderClick(targetPage, notificationKey) {
+                if (notificationKey) {
+                    markNotificationRead(notificationKey);
+                    displayMonthlyReminders();
+                }
+                if (targetPage) {
+                    const allowedPages = ['home', 'attendance', 'calendar', 'leave', 'advance', 'payslip', 'announcements'];
+                    if (allowedPages.includes(targetPage)) {
+                        closeNotificationCenter();
+                        navigateTo(targetPage);
+                    }
                 }
             }
 
@@ -15320,8 +15419,53 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     markNotificationRead(key);
                 });
 
-                renderPushInboxList();
                 displayMonthlyReminders();
+                renderUnifiedNotificationFeed();
+            }
+
+            function clearAllNotifications() {
+                const readState = getNotificationReadState();
+                const pushReads = (readState.pushReads && typeof readState.pushReads === 'object')
+                    ? Object.assign({}, readState.pushReads)
+                    : {};
+                const clearedPushIds = (readState.clearedPushIds && typeof readState.clearedPushIds === 'object')
+                    ? Object.assign({}, readState.clearedPushIds)
+                    : {};
+                (_pushInboxItems || []).forEach(item => {
+                    if (item && item.id) {
+                        const key = String(item.id);
+                        pushReads[key] = true;
+                        clearedPushIds[key] = true;
+                    }
+                });
+                const trimmedIds = Object.keys(clearedPushIds).slice(-200);
+                const nextClearedPushIds = {};
+                trimmedIds.forEach(k => { nextClearedPushIds[k] = true; });
+
+                const clearedReminders = (readState.clearedReminders && typeof readState.clearedReminders === 'object')
+                    ? Object.assign({}, readState.clearedReminders)
+                    : {};
+                const panelReminders = Array.isArray(window.__panelReminderItems) ? window.__panelReminderItems : [];
+                panelReminders.forEach(r => {
+                    if (!r) return;
+                    const dismissKey = r.dismissKey || r.readKey || ('stat:' + String(r.title || ''));
+                    const dismissFp = r.dismissFingerprint || getNotificationFingerprint(r);
+                    if (dismissKey && dismissFp) clearedReminders[dismissKey] = dismissFp;
+                });
+
+                const fingerprints = window.__notificationReminderFingerprints || {};
+                Object.keys(fingerprints).forEach(key => {
+                    readState[key] = fingerprints[key];
+                });
+
+                readState.pushReads = pushReads;
+                readState.clearedPushIds = nextClearedPushIds;
+                readState.clearedReminders = clearedReminders;
+                saveNotificationReadState(readState);
+
+                displayMonthlyReminders();
+                renderUnifiedNotificationFeed();
+                showToast('ล้างรายการแจ้งเตือนแล้ว', 'success');
             }
 
             async function loadPushInboxNotifications(force = false) {
@@ -15334,11 +15478,11 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 _pushInboxEmpId = empKey;
                 const now = Date.now();
                 if (!force && _pushInboxLoadedAt && (now - _pushInboxLoadedAt) < 10000) {
-                    renderPushInboxList();
+                    renderUnifiedNotificationFeed();
                     return _pushInboxItems;
                 }
-                const listEl = document.getElementById('notification-inbox-list');
-                if (listEl && !_pushInboxItems.length) {
+                const listEl = document.getElementById('notification-unified-list');
+                if (listEl && !_pushInboxItems.length && !(Array.isArray(window.__panelReminderItems) && window.__panelReminderItems.length)) {
                     listEl.innerHTML = '<div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center text-xs text-slate-400">กำลังโหลดรายการแจ้งเตือน…</div>';
                 }
                 try {
@@ -15350,7 +15494,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 } catch (err) {
                     console.warn('[Notifications] Could not load push inbox:', err);
                 }
-                renderPushInboxList();
+                renderUnifiedNotificationFeed();
                 return _pushInboxItems;
             }
 
@@ -15681,7 +15825,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         title: 'ไม่มีแจ้งเตือน',
                         description: `รอบบัญชีปัจจุบัน (${formatThaiDate(currentCycle.start)} - ${formatThaiDate(currentCycle.end)}) ยังไม่มีกิจกรรมที่ต้องดำเนินการ`,
                         icon: 'fa-circle-check',
-                        color: 'bg-slate-50 text-slate-700'
+                        color: 'bg-slate-50 text-slate-700',
+                        isEmptyPlaceholder: true
                     });
                 }
 
@@ -15726,14 +15871,26 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                 const reminderFingerprints = {};
                 const hasEmployee = Boolean(String(currentEmployeeId || '').trim());
+                const clearedReminders = (readState && typeof readState.clearedReminders === 'object' && readState.clearedReminders)
+                    ? readState.clearedReminders
+                    : {};
+                const panelReminders = [];
                 const unreadReminders = reminders.filter(reminder => {
+                    const fp = getNotificationFingerprint(reminder);
+                    const dismissKey = reminder.readKey || ('stat:' + String(reminder.title || ''));
+                    reminder.dismissKey = dismissKey;
+                    reminder.dismissFingerprint = fp;
+                    const isCleared = clearedReminders[dismissKey] === fp;
+                    if (!isCleared) {
+                        panelReminders.push(reminder);
+                    }
                     if (!reminder.readKey || !hasEmployee) return false;
-                    const fingerprint = getNotificationFingerprint(reminder);
-                    reminderFingerprints[reminder.readKey] = fingerprint;
-                    reminder.isUnread = readState[reminder.readKey] !== fingerprint;
+                    reminderFingerprints[reminder.readKey] = fp;
+                    reminder.isUnread = !isCleared && (readState[reminder.readKey] !== fp);
                     return reminder.isUnread;
                 });
                 window.__notificationReminderFingerprints = reminderFingerprints;
+                window.__panelReminderItems = panelReminders;
                 const html = reminders.map(reminder => renderReminderCard(reminder, false)).join('');
                 if (container) {
                     container.innerHTML = html;
@@ -15746,7 +15903,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
 
                 _unreadReminderCount = unreadReminders.length;
-                if (typeof updateNotificationBellBadge === 'function') {
+                if (typeof renderUnifiedNotificationFeed === 'function') {
+                    renderUnifiedNotificationFeed();
+                } else if (typeof updateNotificationBellBadge === 'function') {
                     updateNotificationBellBadge();
                 }
             }
