@@ -12225,6 +12225,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 _maxReconnectAttempts: 10,
                 _reconnectTimer: null,
                 _initialized: false,
+                _subscribeEpoch: 0,
+                _subscribePromise: null,
                 // 🔁 Fallback poll: กันหน้า "ค้างข้อมูลเก่า" เมื่อ WebSocket (Realtime) ใช้ไม่ได้
                 _pollTimer: null,
                 _wasDisconnected: false,
@@ -12250,7 +12252,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     // ⛔ กัน subscribe ซ้ำซ้อน: ถ้า client เดิม + กำลังเชื่อม/เชื่อมแล้ว ให้ข้าม
                     //    (เดิม init() ถูกเรียกหลายจุด → subscribe ซ้ำ → removeChannel ช่องเก่า → วน reconnect)
                     const clientChanged = this._subscribedKey && this._subscribedKey !== supabaseClientConfigKey;
-                    if (!clientChanged && this._channel && (this._status === 'connected' || this._status === 'connecting')) {
+                    if (!clientChanged && (this._channel || this._subscribePromise) && (this._status === 'connected' || this._status === 'connecting')) {
                         if (!this._initialized) {
                             this._setupVisibilityListener();
                             this._initialized = true;
@@ -12265,109 +12267,157 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     }
                 },
 
-                subscribe() {
-                    if (!supabaseClient || typeof supabaseClient.channel !== 'function') return;
-
-                    // ยกเลิก timer reconnect ค้างเก่า — การ subscribe ใหม่เป็นการจงใจ ไม่ให้ตัวเก่ายิงซ้อน
-                    if (this._reconnectTimer) {
-                        clearTimeout(this._reconnectTimer);
-                        this._reconnectTimer = null;
+                _cleanupChannel(chan) {
+                    if (!chan || !supabaseClient || typeof supabaseClient.removeChannel !== 'function') {
+                        return Promise.resolve();
                     }
+                    try {
+                        return Promise.resolve(supabaseClient.removeChannel(chan)).catch(() => {});
+                    } catch (e) {
+                        return Promise.resolve();
+                    }
+                },
+
+                async _cleanupMatchingChannels() {
+                    const targets = new Set();
                     if (this._channel) {
+                        const oldChan = this._channel;
                         // ⛔ เคลียร์ reference ก่อน removeChannel เสมอ
                         //    เพื่อไม่ให้ status CLOSED ของช่องเก่ามา trigger reconnect วนซ้ำ (ต้นตอ Activity Log ท่วม)
-                        const oldChan = this._channel;
                         this._channel = null;
-                        try { supabaseClient.removeChannel(oldChan); } catch(e) {}
+                        targets.add(oldChan);
                     }
-
-                    this._status = 'connecting';
-                    this._updateIndicator();
-
-                    // ⚡ ครบทั้ง 19 ตาราง (ตรง supabase_rebuild_all.sql / getMigrationTableList)
-                    const tablesToWatch = [
-                        'employees', 'time_records', 'time_corrections', 'leave_requests',
-                        'advance_requests', 'payslips', 'announcements', 'holidays',
-                        'projects', 'system_settings', 'line_chat_state', 'line_groups',
-                        'line_followers', 'face_database', 'face_capture_log',
-                        'scanner_mappings', 'agent_configs', 'attendance_raw',
-                        'employee_notification_prefs'
-                    ];
-
-                    let chan = supabaseClient.channel('hrbtc-realtime-sync', {
-                        config: { broadcast: { ack: true } }
-                    });
-
-                    // ⚡ 1. รับสัญญาณ Broadcast (Instant Peer-to-Peer 0ms ข้ามทุกเครื่อง/แท็บ)
-                    chan = chan.on(
-                        'broadcast',
-                        { event: 'data_changed' },
-                        (payload) => {
-                            const data = payload.payload || {};
-                            console.log('[Realtime ⚡ Broadcast Received]', data.table, data.action, data);
-                            this._handleEvent(data.table || 'unknown', {
-                                eventType: data.action || 'UPDATE',
-                                new: data.record || null,
-                                isBroadcast: true
-                            });
-                        }
-                    );
-
-                    // ⚡ 2. ตรวจจับการเปลี่ยนแปลงระดับ Postgres Database
-                    tablesToWatch.forEach(table => {
-                        chan = chan.on(
-                            'postgres_changes',
-                            { event: '*', schema: 'public', table: table },
-                            (payload) => this._handleEvent(table, payload)
-                        );
-                    });
-
-                    // ✅ ตั้ง reference ทันที (ก่อน subscribe) — callback ของช่องเก่าที่ถูกแทนที่จะโดนกรองทิ้ง
-                    this._channel = chan;
-                    this._subscribedKey = supabaseClientConfigKey;
-                    this._reconnectAttempts = 0;
-
-                    try {
-                        if (typeof chan.subscribe === 'function') {
-                            chan.subscribe((status, error) => {
-                                // ⛔ ช่องที่หมดอายุแล้ว (ถูกช่องใหม่แทนที่) — ไม่จัดการ กัน reconnect วนซ้ำ
-                                if (this._channel !== chan) return;
-                                if (status === 'SUBSCRIBED') {
-                                    this._status = 'connected';
-                                    this._reconnectAttempts = 0;
-                                    // เชื่อมจริงแล้ว → ยกเลิก timer reconnect ค้างเก่าทิ้ง (กัน churn ซ้ำซ้อน)
-                                    if (this._reconnectTimer) {
-                                        clearTimeout(this._reconnectTimer);
-                                        this._reconnectTimer = null;
-                                    }
-                                    this._updateIndicator();
-                                    console.log('[Realtime] ✅ เชื่อมต่อ Real-time WebSocket สมบูรณ์');
-                                    // ✅ log "สำเร็จ" เฉพาะเมื่อเชื่อมจริง (SUBSCRIBED)
-                                    //    ไม่ log ทุกครั้งที่ subscribe — กัน Activity Log ท่วม (ต้นตอ reconnect loop)
-                                    if (typeof logDbActivity === 'function') {
-                                        logDbActivity('SYNC', 'Realtime', 'เชื่อมต่อ Real-time Synchronization สำเร็จ (พร้อมรับการอัปเดตทันที)', 'success');
-                                    }
-                                    // 🔄 เพิ่งกลับมาจากการหลุด → ดึงข้อมูลล่าสุดทันที (ไม่ต้องรอ event ใหม่)
-                                    if (this._wasDisconnected) {
-                                        this._wasDisconnected = false;
-                                        this._catchUpMissedChanges();
-                                    }                                } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR') {
-                                    this._wasDisconnected = true; // จำไว้ว่าหลุด — กลับมาเชื่อมเมื่อไหร่ให้เก็บข้อมูลที่พลาด
-                                    if (this._channel === chan) this._channel = null;
-                                    this._status = 'disconnected';
-                                    this._updateIndicator();
-                                    console.warn('[Realtime] ⚠️ สัญญาณ Real-time ขัดข้อง:', status, error);
-                                    this._scheduleReconnect();
+                    if (supabaseClient && typeof supabaseClient.getChannels === 'function') {
+                        try {
+                            const existing = supabaseClient.getChannels() || [];
+                            existing.forEach((ch) => {
+                                if (ch && (ch.topic === 'realtime:hrbtc-realtime-sync' || ch.topic === 'hrbtc-realtime-sync')) {
+                                    targets.add(ch);
                                 }
                             });
-                        }
-                    } catch (error) {
-                        console.warn('[Realtime] subscribe failed, disabling realtime for this session:', error);
-                        if (this._channel === chan) this._channel = null;
-                        this._status = 'disconnected';
-                        this._updateIndicator();
-                        return;
+                        } catch (e) {}
                     }
+                    if (targets.size === 0) return;
+                    await Promise.allSettled(Array.from(targets).map((ch) => this._cleanupChannel(ch)));
+                },
+
+                subscribe() {
+                    if (!supabaseClient || typeof supabaseClient.channel !== 'function') return Promise.resolve();
+
+                    const epoch = ++this._subscribeEpoch;
+                    const run = async () => {
+                        // ยกเลิก timer reconnect ค้างเก่า — การ subscribe ใหม่เป็นการจงใจ ไม่ให้ตัวเก่ายิงซ้อน
+                        if (this._reconnectTimer) {
+                            clearTimeout(this._reconnectTimer);
+                            this._reconnectTimer = null;
+                        }
+
+                        this._status = 'connecting';
+                        this._updateIndicator();
+
+                        await this._cleanupMatchingChannels();
+                        if (epoch !== this._subscribeEpoch) return;
+                        if (!supabaseClient || typeof supabaseClient.channel !== 'function') return;
+
+                        // ⚡ ครบทั้ง 19 ตาราง (ตรง supabase_rebuild_all.sql / getMigrationTableList)
+                        const tablesToWatch = [
+                            'employees', 'time_records', 'time_corrections', 'leave_requests',
+                            'advance_requests', 'payslips', 'announcements', 'holidays',
+                            'projects', 'system_settings', 'line_chat_state', 'line_groups',
+                            'line_followers', 'face_database', 'face_capture_log',
+                            'scanner_mappings', 'agent_configs', 'attendance_raw',
+                            'employee_notification_prefs'
+                        ];
+
+                        let chan = null;
+                        try {
+                            chan = supabaseClient.channel('hrbtc-realtime-sync', {
+                                config: { broadcast: { ack: true } }
+                            });
+
+                            // ⚡ 1. รับสัญญาณ Broadcast (Instant Peer-to-Peer 0ms ข้ามทุกเครื่อง/แท็บ)
+                            chan = chan.on(
+                                'broadcast',
+                                { event: 'data_changed' },
+                                (payload) => {
+                                    const data = payload.payload || {};
+                                    console.log('[Realtime ⚡ Broadcast Received]', data.table, data.action, data);
+                                    this._handleEvent(data.table || 'unknown', {
+                                        eventType: data.action || 'UPDATE',
+                                        new: data.record || null,
+                                        isBroadcast: true
+                                    });
+                                }
+                            );
+
+                            // ⚡ 2. ตรวจจับการเปลี่ยนแปลงระดับ Postgres Database
+                            tablesToWatch.forEach(table => {
+                                chan = chan.on(
+                                    'postgres_changes',
+                                    { event: '*', schema: 'public', table: table },
+                                    (payload) => this._handleEvent(table, payload)
+                                );
+                            });
+
+                            // ✅ ตั้ง reference ทันที (ก่อน subscribe) — callback ของช่องเก่าที่ถูกแทนที่จะโดนกรองทิ้ง
+                            this._channel = chan;
+                            this._subscribedKey = supabaseClientConfigKey;
+
+                            if (typeof chan.subscribe === 'function') {
+                                chan.subscribe((status, error) => {
+                                    // ⛔ ช่องที่หมดอายุแล้ว (ถูกช่องใหม่แทนที่) — ไม่จัดการ กัน reconnect วนซ้ำ
+                                    if (this._channel !== chan || epoch !== this._subscribeEpoch) return;
+                                    if (status === 'SUBSCRIBED') {
+                                        this._status = 'connected';
+                                        this._reconnectAttempts = 0;
+                                        // เชื่อมจริงแล้ว → ยกเลิก timer reconnect ค้างเก่าทิ้ง (กัน churn ซ้ำซ้อน)
+                                        if (this._reconnectTimer) {
+                                            clearTimeout(this._reconnectTimer);
+                                            this._reconnectTimer = null;
+                                        }
+                                        this._updateIndicator();
+                                        console.log('[Realtime] ✅ เชื่อมต่อ Real-time WebSocket สมบูรณ์');
+                                        // ✅ log "สำเร็จ" เฉพาะเมื่อเชื่อมจริง (SUBSCRIBED)
+                                        //    ไม่ log ทุกครั้งที่ subscribe — กัน Activity Log ท่วม (ต้นตอ reconnect loop)
+                                        if (typeof logDbActivity === 'function') {
+                                            logDbActivity('SYNC', 'Realtime', 'เชื่อมต่อ Real-time Synchronization สำเร็จ (พร้อมรับการอัปเดตทันที)', 'success');
+                                        }
+                                        // 🔄 เพิ่งกลับมาจากการหลุด → ดึงข้อมูลล่าสุดทันที (ไม่ต้องรอ event ใหม่)
+                                        if (this._wasDisconnected) {
+                                            this._wasDisconnected = false;
+                                            this._catchUpMissedChanges();
+                                        }
+                                    } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+                                        this._wasDisconnected = true; // จำไว้ว่าหลุด — กลับมาเชื่อมเมื่อไหร่ให้เก็บข้อมูลที่พลาด
+                                        if (this._channel === chan) this._channel = null;
+                                        this._status = 'disconnected';
+                                        this._updateIndicator();
+                                        console.warn('[Realtime] ⚠️ สัญญาณ Real-time ขัดข้อง:', status, error);
+                                        this._cleanupChannel(chan);
+                                        this._scheduleReconnect();
+                                    }
+                                });
+                            }
+                        } catch (error) {
+                            console.warn('[Realtime] subscribe failed, disabling realtime for this session:', error);
+                            if (chan && this._channel === chan) this._channel = null;
+                            if (chan) this._cleanupChannel(chan);
+                            this._status = 'disconnected';
+                            this._updateIndicator();
+                            return;
+                        }
+                    };
+
+                    const nextPromise = (this._subscribePromise || Promise.resolve())
+                        .catch(() => {})
+                        .then(run)
+                        .finally(() => {
+                            if (this._subscribePromise === nextPromise) {
+                                this._subscribePromise = null;
+                            }
+                        });
+                    this._subscribePromise = nextPromise;
+                    return nextPromise;
                 },
 
                 /**
@@ -12546,7 +12596,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     const hitsEmployeeData = tables.some(t => employeeFacingTables.includes(t));
                     const settingsChanged = tables.includes('system_settings');
                     if (hitsEmployeeData && typeof isLoggedIn !== 'undefined' && isLoggedIn && typeof currentEmployeeId !== 'undefined' && currentEmployeeId) {
-                        if ((settingsChanged || this._shouldRefresh('loadAllData', 5000)) && typeof loadAllData === 'function') {
+                        const loadCooldown = settingsChanged ? 1500 : 5000;
+                        if (this._shouldRefresh('loadAllData', loadCooldown) && typeof loadAllData === 'function') {
                             // 🔧 ส่งรายชื่อตารางที่เปลี่ยน (tablesHint) → loadAllData fetch เฉพาะตารางนั้นใหม่
                             //    เช่น Admin อนุมัติใบลา → leave_requests เปลี่ยน → หน้ารายการลาของพนักงานอัปเดตทันที
                             await loadAllData(tables).catch(e => console.warn('[Realtime loadAllData]', e));
@@ -12754,9 +12805,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     document.addEventListener('visibilitychange', () => {
                         if (document.visibilityState === 'visible') {
                             console.log('[Realtime] Tab became visible — checking connection & syncing fresh data');
-                            if (this._status !== 'connected') {
+                            if (this._status === 'disconnected') {
                                 this.subscribe();
-                            } else if (typeof isLoggedIn !== 'undefined' && isLoggedIn && typeof currentEmployeeId !== 'undefined' && currentEmployeeId) {
+                            } else if (this._status === 'connected' && typeof isLoggedIn !== 'undefined' && isLoggedIn && typeof currentEmployeeId !== 'undefined' && currentEmployeeId) {
                                 if (typeof loadAllData === 'function') loadAllData().catch(() => {});
                             }
                         }

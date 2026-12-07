@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'hrbtc-pwa-v10';
+const CACHE_VERSION = 'hrbtc-pwa-v11';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -146,11 +146,17 @@ self.addEventListener('fetch', function (event) {
 
   var url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.indexOf('/api/') === 0) return;
 
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(event.request).then(function (response) {
-        if (response && response.ok) {
+        if (!response || response.type === 'error') {
+          return caches.match('/index.html').then(function (cached) {
+            return cached || createOfflineNavigationResponse();
+          });
+        }
+        if (response.ok) {
           var copy = response.clone();
           caches.open(CACHE_VERSION).then(function (cache) {
             cache.put('/index.html', copy);
@@ -170,10 +176,26 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
+  function createSubresourceOfflineFallback() {
+    var accept = '';
+    try { accept = event.request.headers.get('accept') || ''; } catch (e) {}
+    if (event.request.destination === 'document' || accept.indexOf('text/html') !== -1) {
+      return caches.match('/index.html').then(function (shell) {
+        return shell || createOfflineNavigationResponse();
+      }).catch(function () {
+        return createOfflineNavigationResponse();
+      });
+    }
+    return new Response('', { status: 503, statusText: 'Offline' });
+  }
+
   event.respondWith(
     caches.match(event.request).then(function (cached) {
       var network = fetch(event.request).then(function (response) {
-        if (response && response.ok) {
+        if (!response || response.type === 'error') {
+          return cached || createSubresourceOfflineFallback();
+        }
+        if (response.ok) {
           var copy = response.clone();
           caches.open(CACHE_VERSION).then(function (cache) {
             cache.put(event.request, copy);
@@ -181,11 +203,11 @@ self.addEventListener('fetch', function (event) {
         }
         return response;
       }).catch(function () {
-        return cached || Response.error();
+        return cached || createSubresourceOfflineFallback();
       });
       return cached || network;
     }).catch(function () {
-      return Response.error();
+      return createSubresourceOfflineFallback();
     })
   );
 });
