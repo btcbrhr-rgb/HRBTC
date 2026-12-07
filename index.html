@@ -6767,7 +6767,7 @@
                                             </button>
                                             <button type="button" id="btn-matrix-mode-recurring" role="tab" data-matrix-mode="recurring" onclick="setMatrixViewMode('recurring')" aria-selected="false"
                                                 class="hidden matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all items-center gap-1.5 text-rose-700 hover:bg-white/70 hover:text-rose-900">
-                                                <i class="fa-solid fa-lock text-rose-500 text-[10px]"></i><span>รับ / หักประจำ</span>
+                                                <i class="fa-solid fa-shield-halved text-rose-500 text-[10px]"></i><span>รับ / หักประจำ</span>
                                             </button>
                                         </div>
                                         <div class="flex flex-wrap items-center gap-2 ml-auto">
@@ -6789,10 +6789,6 @@
                                                 <button type="button" onclick="refreshMatrixRecurringData()" title="โหลดข้อมูลรับ/หักประจำใหม่"
                                                     class="px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors">
                                                     <i class="fa-solid fa-rotate text-[10px]"></i>
-                                                </button>
-                                                <button type="button" onclick="lockMatrixRecurringAccess()" title="ล็อกหน้าจอรับ/หักประจำ (ล้าง PIN ออกจากหน่วยความจำ)"
-                                                    class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors">
-                                                    <i class="fa-solid fa-lock text-[10px]"></i><span>ล็อก</span>
                                                 </button>
                                             </div>
                                             <span id="matrix-view-mode-hint" class="text-[11px] text-slate-500 font-medium">
@@ -7405,28 +7401,6 @@
             <p class="text-xs text-slate-400 font-semibold">อัปเดตข้อมูลและลิงก์ฐานข้อมูลออนไลน์เรียบร้อย</p>
         </div>
     </div>
-
-    <!-- Dialog: ยืนยัน PIN สำหรับแท็บรับ/หักประจำ (Administrator เท่านั้น) -->
-    <dialog id="matrix-recurring-pin-dialog" class="w-[min(92vw,24rem)] rounded-2xl p-0 shadow-2xl backdrop:bg-slate-900/50 no-print">
-        <form method="dialog" class="space-y-4 p-5">
-            <div>
-                <h3 class="text-base font-bold text-slate-800 flex items-center gap-2">
-                    <i class="fa-solid fa-shield-halved text-rose-600"></i>
-                    <span>ยืนยันตัวตน Administrator</span>
-                </h3>
-                <p class="mt-1 text-xs text-slate-500">กรอก PIN ของบัญชี Administrator เพื่อเข้าถึงและแก้ไขรายการรับ/หักประจำของพนักงาน</p>
-            </div>
-            <div>
-                <label for="matrix-recurring-admin-pin" class="block text-xs font-semibold text-slate-700 mb-1">รหัส PIN</label>
-                <input id="matrix-recurring-admin-pin" type="password" inputmode="numeric" autocomplete="current-password" required
-                    class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-brand-teal">
-            </div>
-            <div class="flex justify-end gap-2">
-                <button type="submit" value="cancel" formnovalidate class="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">ยกเลิก</button>
-                <button type="submit" value="verify" class="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-semibold text-white hover:bg-brand-navy">ยืนยัน PIN</button>
-            </div>
-        </form>
-    </dialog>
 
     <!-- Modal: จัดการหัวข้อเงินเพิ่ม / เงินหักประจำ (เพิ่ม-ลบรายการ) -->
     <div id="modal-recurring-items-manager" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs hidden flex items-center justify-center p-4 z-50 no-print" onclick="if(event.target === this) closeRecurringItemsManagerModal()">
@@ -14100,7 +14074,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 _dataSectionKeys.forEach(section => { delete _sectionErrors[section]; });
                 Object.keys(_sectionReady).forEach(section => { _sectionReady[section] = false; });
                 adminWarningAccessPin = '';
-                if (typeof lockMatrixRecurringAccess === 'function') lockMatrixRecurringAccess(true);
+                if (typeof clearMatrixRecurringCache === 'function') clearMatrixRecurringCache();
                 adminLeaveWarningRecords = [];
                 leaveWarningTotal = 0;
                 const warningKpi = document.getElementById('leave-summary-kpi-warnings');
@@ -40111,8 +40085,7 @@ ${slip.textSample}
         let _matrixInlineNeedsRerender = false;
         const _matrixInlineSavingKeys = new Set();
 
-        // 🔒 สถานะแท็บรับ/หักประจำ (เฉพาะ Administrator + ยืนยัน PIN ในหน่วยความจำเท่านั้น)
-        let adminRecurringAccessPin = '';
+        // 🛡️ สถานะแท็บรับ/หักประจำ (เฉพาะ Administrator — ใช้สิทธิ์จาก session การเข้าสู่ระบบโดยตรง ไม่ต้องกรอก PIN ซ้ำ)
         let _matrixRecurringCache = {};
         let _matrixRecurringSaveMode = 'recurring';
         const _matrixRecurringSavingKeys = new Set();
@@ -40141,8 +40114,7 @@ ${slip.textSample}
             }
         }
 
-        function lockMatrixRecurringAccess(silent = false) {
-            adminRecurringAccessPin = '';
+        function clearMatrixRecurringCache() {
             _matrixRecurringCache = {};
             const actionsEl = document.getElementById('matrix-recurring-actions');
             if (actionsEl) {
@@ -40150,10 +40122,6 @@ ${slip.textSample}
                 actionsEl.classList.remove('flex');
             }
             if (typeof closeRecurringItemsManagerModal === 'function') closeRecurringItemsManagerModal();
-            if (!silent && matrixViewMode === 'recurring') {
-                setMatrixViewMode('work');
-                if (typeof showToast === 'function') showToast('🔒 ล็อกข้อมูลรับ/หักประจำเรียบร้อยแล้ว', 'info');
-            }
         }
 
         function setMatrixRecurringSaveMode(mode) {
@@ -40168,20 +40136,6 @@ ${slip.textSample}
             });
         }
 
-        function requestMatrixRecurringPin() {
-            const dialog = document.getElementById('matrix-recurring-pin-dialog');
-            const pinInput = document.getElementById('matrix-recurring-admin-pin');
-            if (!dialog || !pinInput) return Promise.resolve('');
-            pinInput.value = '';
-            return new Promise(resolve => {
-                dialog.addEventListener('close', () => {
-                    resolve(dialog.returnValue === 'verify' ? pinInput.value.trim() : '');
-                }, { once: true });
-                dialog.showModal();
-                pinInput.focus();
-            });
-        }
-
         async function postMatrixRecurringAdminAction(action, fields = {}) {
             if (!isStrictFullAdmin()) {
                 throw new Error('ฟีเจอร์นี้เปิดให้เฉพาะบัญชี Administrator เท่านั้น');
@@ -40189,25 +40143,24 @@ ${slip.textSample}
             if (!currentEmployeeId || !SERVER_API_URL) {
                 throw new Error('ไม่พบข้อมูลผู้ใช้งานหรือ API กรุณาเข้าสู่ระบบใหม่');
             }
-            if (!adminRecurringAccessPin) {
-                adminRecurringAccessPin = await requestMatrixRecurringPin();
-                if (!adminRecurringAccessPin) return null;
+            const activeToken = (typeof sessionToken !== 'undefined' && sessionToken)
+                ? sessionToken
+                : (sessionStorage.getItem('hrbtc_session_token') || '');
+            if (!activeToken) {
+                throw new Error('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่ด้วยบัญชี Administrator');
             }
             const result = await fetchWithTimeout(SERVER_API_URL, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                 body: JSON.stringify({
                     action,
                     adminId: currentEmployeeId,
-                    adminPin: adminRecurringAccessPin,
+                    sessionToken: activeToken,
                     ...fields
                 }),
                 timeout: 60000,
                 preferConfiguredProxy: true
             });
-            if (result && ['INVALID_ADMIN_PIN', 'PIN_LOCKED', 'UNAUTHORIZED'].includes(result.code)) {
-                adminRecurringAccessPin = '';
-            }
             if (!result || result.status !== 'success') {
                 const err = new Error((result && result.message) || 'ดำเนินการรายการรับ/หักประจำไม่สำเร็จ');
                 err.code = result && result.code;
@@ -41110,7 +41063,7 @@ ${slip.textSample}
             if (_matrixRecurringCache[cycleMonth]) return _matrixRecurringCache[cycleMonth];
 
             const res = await postMatrixRecurringAdminAction('getPayrollRecurringData', { cycleMonth });
-            if (!res) return null; // ผู้ใช้กดยกเลิกการกรอก PIN
+            if (!res) return null;
             const items = Array.isArray(res.data && res.data.items) ? res.data.items : [];
             const entries = Array.isArray(res.data && res.data.entries) ? res.data.entries : [];
             const entryMap = new Map();
@@ -41133,7 +41086,7 @@ ${slip.textSample}
             const dedItems = recData.items.filter(it => it.item_type === 'deduction');
 
             const legendHtml = `
-                <span class="font-bold text-rose-800 uppercase tracking-wider flex items-center gap-1.5"><i class="fa-solid fa-lock text-rose-500"></i> เฉพาะ Administrator:</span>
+                <span class="font-bold text-rose-800 uppercase tracking-wider flex items-center gap-1.5"><i class="fa-solid fa-shield-halved text-rose-500"></i> เฉพาะ Administrator:</span>
                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">เงินเพิ่ม (${addItems.length} หัวข้อ)</span>
                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold">เงินหัก (${dedItems.length} หัวข้อ)</span>
                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 font-semibold">↻ ยกยอดอัตโนมัติมาจากรอบก่อน</span>
@@ -41342,21 +41295,18 @@ ${slip.textSample}
                 return;
             }
             if (contEl && !_matrixRecurringCache[currentCycleMonth]) {
-                contEl.innerHTML = '<div class="py-14 text-center text-slate-500 text-xs font-semibold"><i class="fa-solid fa-shield-halved text-rose-500 mr-1.5"></i>กำลังยืนยันสิทธิ์และโหลดรายการรับ/หักประจำ…</div>';
+                contEl.innerHTML = '<div class="py-14 text-center text-slate-500 text-xs font-semibold"><i class="fa-solid fa-spinner fa-spin text-rose-500 mr-1.5"></i>กำลังโหลดรายการรับ/หักประจำ…</div>';
             }
             try {
                 const recData = await ensureMatrixRecurringLoaded(currentCycleMonth);
-                if (!recData) {
-                    setMatrixViewMode('work');
-                    return;
-                }
+                if (!recData) return;
                 _renderRecurringMatrixTable(currentCycleMonth, dates, recData);
             } catch (err) {
                 console.warn('[renderRecurringMatrixView] error:', err);
                 if (contEl) {
                     contEl.innerHTML = `
                         <div class="p-8 text-center space-y-3">
-                            <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center mx-auto text-lg"><i class="fa-solid fa-lock"></i></div>
+                            <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center mx-auto text-lg"><i class="fa-solid fa-triangle-exclamation"></i></div>
                             <p class="text-sm font-bold text-slate-800">${escapeHtml(err.message || 'ไม่สามารถโหลดข้อมูลรับ/หักประจำได้')}</p>
                             <div class="flex justify-center gap-2">
                                 <button type="button" onclick="refreshMatrixRecurringData()" class="px-4 py-1.5 rounded-xl bg-brand-deep text-white text-xs font-bold hover:bg-brand-navy">ลองใหม่อีกครั้ง</button>
