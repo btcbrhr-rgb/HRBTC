@@ -7393,7 +7393,7 @@
     </div>
 
     <!-- Modal: จัดการหัวข้อเงินเพิ่ม / เงินหักประจำ (เพิ่ม-ลบรายการ) -->
-    <div id="modal-recurring-items-manager" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs hidden flex items-center justify-center p-4 z-50 no-print" onclick="if(event.target === this) closeRecurringItemsManagerModal()">
+    <div id="modal-recurring-items-manager" role="dialog" aria-modal="true" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center p-4 z-[100001] no-print" onclick="if(event.target === this) closeRecurringItemsManagerModal()">
         <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden border border-slate-200 max-h-[88vh] flex flex-col">
             <div class="bg-slate-900 text-white px-5 py-4 flex justify-between items-center shrink-0">
                 <div class="flex items-center gap-2.5">
@@ -41388,24 +41388,72 @@ ${slip.textSample}
             inputEl.addEventListener('blur', () => finishEdit(false));
         }
 
+        function _getActiveRecurringCycleMonth() {
+            const bm = document.getElementById('billingMonth');
+            const sbm = document.getElementById('sharedBillingMonth');
+            const val = ((bm && bm.value) || (sbm && sbm.value) || Object.keys(_matrixRecurringCache)[0] || '').trim();
+            if (val) return val;
+            if (typeof getBillingCycleKeyForDate === 'function') {
+                return String(getBillingCycleKeyForDate(new Date()) || '').trim();
+            }
+            const d = new Date();
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        }
+
         async function openRecurringItemsManagerModal() {
-            if (!isStrictFullAdmin()) return;
-            const cycleMonth = (document.getElementById('billingMonth') || {}).value || '';
+            if (!isStrictFullAdmin()) {
+                if (typeof showToast === 'function') showToast('เฉพาะบัญชี Administrator เท่านั้น', 'warning');
+                return;
+            }
+            const modal = document.getElementById('modal-recurring-items-manager');
+            if (!modal) {
+                if (typeof showToast === 'function') showToast('ไม่พบหน้าต่างจัดการหัวข้อ กรุณารีเฟรชหน้าเว็บ', 'error');
+                return;
+            }
+            if (typeof document !== 'undefined' && document.body && modal.parentElement !== document.body) {
+                document.body.appendChild(modal);
+            }
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            modal.style.display = 'flex';
+
+            const cycleMonth = _getActiveRecurringCycleMonth();
+            const cached = cycleMonth ? _matrixRecurringCache[cycleMonth] : null;
+            if (cached) {
+                renderRecurringItemsManagerBody(cached.items || []);
+                return;
+            }
+
+            const addListEl = document.getElementById('rec-mgr-add-list');
+            const dedListEl = document.getElementById('rec-mgr-ded-list');
+            const loadingHtml = '<div class="py-6 text-center text-slate-400 text-xs"><i class="fa-solid fa-spinner animate-spin mr-1.5"></i>กำลังโหลดหัวข้อ…</div>';
+            if (addListEl) addListEl.innerHTML = loadingHtml;
+            if (dedListEl) dedListEl.innerHTML = loadingHtml;
+
             try {
                 const recData = await ensureMatrixRecurringLoaded(cycleMonth);
-                if (!recData) return;
-                const modal = document.getElementById('modal-recurring-items-manager');
-                if (!modal) return;
+                if (!recData) {
+                    const errHtml = '<div class="py-6 text-center text-rose-500 text-xs">โหลดรายการไม่สำเร็จ กรุณาลองใหม่อีกครั้ง</div>';
+                    if (addListEl) addListEl.innerHTML = errHtml;
+                    if (dedListEl) dedListEl.innerHTML = errHtml;
+                    return;
+                }
                 renderRecurringItemsManagerBody(recData.items || []);
-                modal.classList.remove('hidden');
             } catch (err) {
-                showToast(err.message || 'เปิดหน้าจัดการหัวข้อไม่สำเร็จ', 'error');
+                const errHtml = `<div class="py-6 text-center text-rose-500 text-xs">${escapeHtml((err && err.message) || 'เปิดหน้าจัดการหัวข้อไม่สำเร็จ')}</div>`;
+                if (addListEl) addListEl.innerHTML = errHtml;
+                if (dedListEl) dedListEl.innerHTML = errHtml;
+                if (typeof showToast === 'function') showToast((err && err.message) || 'เปิดหน้าจัดการหัวข้อไม่สำเร็จ', 'error');
             }
         }
 
         function closeRecurringItemsManagerModal() {
             const modal = document.getElementById('modal-recurring-items-manager');
-            if (modal) modal.classList.add('hidden');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+                modal.style.display = 'none';
+            }
         }
 
         function renderRecurringItemsManagerBody(items) {
@@ -41447,12 +41495,14 @@ ${slip.textSample}
                 if (!res) return;
                 if (inputEl) inputEl.value = '';
                 _matrixRecurringCache = {};
-                const cycleMonth = (document.getElementById('billingMonth') || {}).value || '';
+                const cycleMonth = _getActiveRecurringCycleMonth();
                 const recData = await ensureMatrixRecurringLoaded(cycleMonth);
                 if (recData) {
                     renderRecurringItemsManagerBody(recData.items || []);
                     if (matrixViewMode === 'recurring') {
                         _renderRecurringMatrixTable(cycleMonth, getBillingCycleDates(cycleMonth), recData);
+                    } else if (typeof renderSummaryMatrix === 'function') {
+                        renderSummaryMatrix();
                     }
                 }
                 showToast(`เพิ่มหัวข้อ "${label}" สำเร็จ`, 'success');
@@ -41469,12 +41519,14 @@ ${slip.textSample}
                 const res = await postMatrixRecurringAdminAction('deletePayrollAdjustmentItem', { itemKey });
                 if (!res) return;
                 _matrixRecurringCache = {};
-                const cycleMonth = (document.getElementById('billingMonth') || {}).value || '';
+                const cycleMonth = _getActiveRecurringCycleMonth();
                 const recData = await ensureMatrixRecurringLoaded(cycleMonth);
                 if (recData) {
                     renderRecurringItemsManagerBody(recData.items || []);
                     if (matrixViewMode === 'recurring') {
                         _renderRecurringMatrixTable(cycleMonth, getBillingCycleDates(cycleMonth), recData);
+                    } else if (typeof renderSummaryMatrix === 'function') {
+                        renderSummaryMatrix();
                     }
                 }
                 showToast(`ลบหัวข้อ "${label}" เรียบร้อยแล้ว`, 'success');
@@ -41656,13 +41708,9 @@ ${slip.textSample}
 
             groupHtml += `
                 <th colspan="5" class="py-2 px-1 text-center font-bold uppercase tracking-wide border-r border-b border-l-2 border-l-slate-400 bg-slate-200 text-slate-800 text-[10px]">สรุปสถิติเวลา</th>
-                <th colspan="4" class="py-2 px-1 text-center font-bold uppercase tracking-wide border-r border-b border-l-2 border-l-slate-400 bg-emerald-50 text-emerald-800 text-[10px]">ค่าเบี้ยเลี้ยงและสวัสดิการ (บาท)</th>
-                <th colspan="3" title="กองทุนใช้ค่าจ้าง Matrix รวม OT โดยไม่มีฐานขั้นต่ำ/เพดาน; SSO คำนวณจากเงินเดือนฐานรายเดือน ไม่รวม OT/เบี้ยเลี้ยง; เบิกสำรองคิดจากยอดเบิกเงินสำรองที่อนุมัติแล้วในรอบบัญชี; เป็นยอดประมาณไม่ใช่ payroll จริง" class="py-2 px-1 text-center font-bold uppercase tracking-wide border-r border-b border-l-2 border-l-slate-400 bg-rose-50 text-rose-800 text-[10px]">รายการหักประมาณการ* (บาท)</th>
+                <th colspan="${showAdminRecurringSummary ? 5 : 4}" class="py-2 px-1 text-center font-bold uppercase tracking-wide border-r border-b border-l-2 border-l-slate-400 bg-emerald-50 text-emerald-800 text-[10px]">ค่าเบี้ยเลี้ยงและสวัสดิการ (บาท)</th>
+                <th colspan="${showAdminRecurringSummary ? 4 : 3}" title="กองทุนใช้ค่าจ้าง Matrix รวม OT โดยไม่มีฐานขั้นต่ำ/เพดาน; SSO คำนวณจากเงินเดือนฐานรายเดือน ไม่รวม OT/เบี้ยเลี้ยง; เบิกสำรองคิดจากยอดเบิกเงินสำรองที่อนุมัติแล้วในรอบบัญชี; เป็นยอดประมาณไม่ใช่ payroll จริง" class="py-2 px-1 text-center font-bold uppercase tracking-wide border-r border-b border-l-2 border-l-slate-400 bg-rose-50 text-rose-800 text-[10px]">รายการหักประมาณการ* (บาท)</th>
             `;
-            if (showAdminRecurringSummary) {
-                groupHtml += `
-                <th colspan="3" title="สรุปยอดเงินเพิ่มและเงินหักประจำ (เห็นเฉพาะ Administrator — คลิกแท็บ รับ / หักประจำ เพื่อแก้ไขรายหัวข้อ)" class="py-2 px-1 text-center font-bold uppercase tracking-wide border-r border-b border-l-2 border-l-slate-400 bg-indigo-50 text-indigo-900 text-[10px]">รับ / หักประจำ (Admin)</th>`;
-            }
             groupRow.innerHTML = groupHtml;
 
             // ══ ROW 2: DATE + FIELD SUB-HEADER ══
@@ -41697,32 +41745,35 @@ ${slip.textSample}
             const allowLabels = [
                 { t: 'ค่าข้าว', key: 'food' },
                 { t: 'ค่าเที่ยว', key: 'trip' },
-                { t: 'ค่าอื่นๆ', key: 'other' },
-                { t: 'รวม', key: 'total' }
+                { t: 'ค่าอื่นๆ', key: 'other' }
             ];
+            if (showAdminRecurringSummary) {
+                allowLabels.push({ t: 'เพิ่มประจำ', key: 'recurring_add', tip: 'รวมเงินเพิ่มประจำ (Admin) — คลิกเพื่อเปิดแก้ไขในแท็บ รับ / หักประจำ' });
+            }
+            allowLabels.push({ t: 'รวม', key: 'total' });
             allowLabels.forEach((item, i) => {
                 const last = i === allowLabels.length - 1;
                 const hl = (matrixViewMode === item.key)
                     ? 'bg-emerald-200/80 text-emerald-950 ring-1 ring-inset ring-emerald-400'
                     : (last ? 'bg-emerald-100 text-emerald-900' : 'bg-emerald-50 text-emerald-800');
+                const clickAttr = item.key === 'recurring_add'
+                    ? ` onclick="setMatrixViewMode('recurring')" title="${item.tip}" style="cursor:pointer;"`
+                    : '';
                 subHtml += `
-                    <th class="py-1 px-1 min-w-[50px] text-right font-bold text-[9px] border-r border-b border-slate-200 ${hl} ${i === 0 ? 'border-l-2 border-l-slate-400' : ''}">${item.t}</th>`;
+                    <th class="py-1 px-1 min-w-[50px] text-right font-bold text-[9px] border-r border-b border-slate-200 ${hl} ${i === 0 ? 'border-l-2 border-l-slate-400' : ''} ${item.key === 'recurring_add' ? 'hover:underline' : ''}"${clickAttr}>${item.t}</th>`;
             });
-            ['กองทุนสงเคราะห์*', 'ประกันสังคม*', 'เบิกสำรอง*'].forEach((t, i) => {
-                const tip = i === 0 ? 'ใช้ค่าจ้างที่ Matrix คำนวณรวม OT ไม่มีขั้นต่ำ/เพดาน' : i === 1 ? 'คำนวณจากเงินเดือนฐานรายเดือน ไม่รวม OT/เบี้ยเลี้ยง' : 'ยอดเบิกเงินสำรองที่อนุมัติแล้วในรอบบัญชี';
+            const dedCols = ['กองทุนสงเคราะห์*', 'ประกันสังคม*', 'เบิกสำรอง*'];
+            if (showAdminRecurringSummary) dedCols.push('หักประจำ');
+            dedCols.forEach((t, i) => {
+                const isRecDed = t === 'หักประจำ';
+                const tip = i === 0 ? 'ใช้ค่าจ้างที่ Matrix คำนวณรวม OT ไม่มีขั้นต่ำ/เพดาน'
+                    : i === 1 ? 'คำนวณจากเงินเดือนฐานรายเดือน ไม่รวม OT/เบี้ยเลี้ยง'
+                    : isRecDed ? 'รวมเงินหักประจำ (Admin) — คลิกเพื่อเปิดแก้ไขในแท็บ รับ / หักประจำ'
+                    : 'ยอดเบิกเงินสำรองที่อนุมัติแล้วในรอบบัญชี';
+                const clickAttr = isRecDed ? ` onclick="setMatrixViewMode('recurring')" style="cursor:pointer;"` : '';
                 subHtml += `
-                    <th title="${tip}" class="py-1 px-1 min-w-[62px] text-right font-bold text-[9px] border-r border-b border-slate-200 bg-rose-50 text-rose-800 ${i === 0 ? 'border-l-2 border-l-slate-400' : ''}">${t}</th>`;
+                    <th title="${tip}"${clickAttr} class="py-1 px-1 min-w-[62px] text-right font-bold text-[9px] border-r border-b border-slate-200 bg-rose-50 text-rose-800 ${i === 0 ? 'border-l-2 border-l-slate-400' : ''} ${isRecDed ? 'hover:underline' : ''}">${t}</th>`;
             });
-            if (showAdminRecurringSummary) {
-                [
-                    { t: 'เพิ่มประจำ', cls: 'bg-emerald-50 text-emerald-800', tip: 'รวมเงินเพิ่มประจำรอบนี้ — คลิกเพื่อเปิดแก้ในแท็บ รับ / หักประจำ' },
-                    { t: 'หักประจำ', cls: 'bg-rose-50 text-rose-800', tip: 'รวมเงินหักประจำรอบนี้ — คลิกเพื่อเปิดแก้ในแท็บ รับ / หักประจำ' },
-                    { t: 'สุทธิ (เพิ่ม−หัก)', cls: 'bg-indigo-100 text-indigo-950 font-extrabold', tip: 'ผลต่าง เพิ่มประจำ ลบ หักประจำ' }
-                ].forEach((col, i) => {
-                    subHtml += `
-                    <th title="${col.tip}" onclick="setMatrixViewMode('recurring')" class="py-1 px-1 min-w-[64px] text-right font-bold text-[9px] border-r border-b border-slate-200 cursor-pointer hover:underline ${col.cls} ${i === 0 ? 'border-l-2 border-l-slate-400' : ''}">${col.t}</th>`;
-                });
-            }
             headerRow.innerHTML = subHtml;
 
             const matrixSearchEl = document.getElementById('matrixEmpSearch');
@@ -41751,7 +41802,6 @@ ${slip.textSample}
             let sumGrandAdvanceEstimate = 0;
             let sumGrandRecAdd = 0;
             let sumGrandRecDed = 0;
-            let sumGrandRecNet = 0;
             const dailyMetricTotals = new Array(dates.length).fill(0);
             const estimatePeriodEndDate = dates[dates.length - 1] || '';
             const ewfEstimateStartDate = String(systemSettings.ewfEstimateStartDate || '2026-10-01');
@@ -41769,7 +41819,7 @@ ${slip.textSample}
             if (filteredEmps.length === 0) {
                 tableBody.innerHTML = `
                     <tr>
-                        <td colspan="${dates.length + 15 + (showAdminRecurringSummary ? 3 : 0)}" class="px-4 py-10 text-center text-slate-400 font-bold text-xs">
+                        <td colspan="${dates.length + 15 + (showAdminRecurringSummary ? 2 : 0)}" class="px-4 py-10 text-center text-slate-400 font-bold text-xs">
                             ไม่มีข้อมูลพนักงานที่ตรงกับตัวกรอง/การค้นหาในรอบบัญชีปัจจุบัน
                         </td>
                     </tr>
@@ -41983,7 +42033,16 @@ ${slip.textSample}
                     }
                 });
 
-                const totalAllowancesSum = totalFoodSum + totalTripSum + totalOtherSum;
+                const recSum = (showAdminRecurringSummary && adminRecurringData)
+                    ? summarizeEmployeeRecurringTotals(emp.id, adminRecurringData)
+                    : null;
+                const recAddVal = recSum ? recSum.addTotal : 0;
+                const recDedVal = recSum ? recSum.dedTotal : 0;
+                if (recSum) {
+                    sumGrandRecAdd += recAddVal;
+                    sumGrandRecDed += recDedVal;
+                }
+                const totalAllowancesSum = totalFoodSum + totalTripSum + totalOtherSum + recAddVal;
                 const ewfRate = Math.max(0, Number(systemSettings.ewfEmployeeRate ?? 0.0025));
                 const estimatedEwf = (systemSettings.ewfEstimateEnabled === false || !ewfEstimateActiveForCycle)
                     ? null
@@ -42029,34 +42088,15 @@ ${slip.textSample}
                     <td class="px-1 py-1.5 text-right border-r border-b border-l-2 border-l-slate-300 ${foodColBg} transition-colors duration-200 text-[10px]" style="min-width: 50px;">${totalFoodSum.toLocaleString('th-TH')}</td>
                     <td class="px-1 py-1.5 text-right border-r border-b border-slate-200 ${tripColBg} transition-colors duration-200 text-[10px]" style="min-width: 50px;">${totalTripSum.toLocaleString('th-TH')}</td>
                     <td class="px-1 py-1.5 text-right border-r border-b border-slate-200 text-slate-600 font-medium bg-slate-50/40 ${empIdx % 2 !== 0 ? 'bg-slate-50/50' : 'bg-slate-50/20'} transition-colors duration-200 text-[10px]" style="min-width: 50px;">${totalOtherSum.toLocaleString('th-TH')}</td>
+                    ${showAdminRecurringSummary ? `<td class="px-1 py-1.5 text-right border-r border-b border-slate-200 text-emerald-700 font-semibold font-mono bg-emerald-50/30 text-[10px]" style="min-width: 56px;">${recSum ? formatMatrixRecurringAmount(recAddVal) : '—'}</td>` : ''}
                     <td class="px-1.5 py-1.5 text-right border-r border-b border-slate-200 font-bold text-emerald-700 bg-emerald-100/50 ${empIdx % 2 !== 0 ? 'bg-emerald-100/30' : 'bg-emerald-50/30'} transition-colors duration-200 text-[10px]" style="min-width: 50px;">${formatMoney(totalAllowancesSum, systemSettings.roundWelfare)}</td>
                 `;
                 rowHtml += `
                     <td class="px-1 py-1.5 text-right border-r border-b border-l-2 border-l-slate-300 text-rose-700 font-semibold bg-rose-50/50 text-[10px]" style="min-width: 62px;">${estimatedEwf === null ? '—' : formatMoney(estimatedEwf, systemSettings.roundEwf)}</td>
                     <td class="px-1 py-1.5 text-right border-r border-b border-slate-200 text-rose-700 font-semibold bg-rose-50/50 text-[10px]" style="min-width: 62px;">${formatMoney(estimatedSso, systemSettings.roundSSO)}</td>
                     <td class="px-1 py-1.5 text-right border-r border-b border-slate-200 text-rose-700 font-semibold bg-rose-50/50 text-[10px]" style="min-width: 62px;">${formatMoney(estimatedAdvance, systemSettings.roundNetPay)}</td>
+                    ${showAdminRecurringSummary ? `<td class="px-1 py-1.5 text-right border-r border-b border-slate-200 text-rose-700 font-semibold font-mono bg-rose-50/50 text-[10px]" style="min-width: 62px;">${recSum ? formatMatrixRecurringAmount(recDedVal) : '—'}</td>` : ''}
                 `;
-                if (showAdminRecurringSummary) {
-                    const recSum = adminRecurringData ? summarizeEmployeeRecurringTotals(emp.id, adminRecurringData) : null;
-                    if (recSum) {
-                        sumGrandRecAdd += recSum.addTotal;
-                        sumGrandRecDed += recSum.dedTotal;
-                        sumGrandRecNet += recSum.netTotal;
-                        const netCls = recSum.netTotal > 0 ? 'text-emerald-700 bg-emerald-50/60' : (recSum.netTotal < 0 ? 'text-rose-700 bg-rose-50/60' : 'text-slate-400 bg-indigo-50/20');
-                        const netText = recSum.netTotal > 0 ? `+${formatMatrixRecurringAmount(recSum.netTotal)}` : formatMatrixRecurringAmount(recSum.netTotal);
-                        rowHtml += `
-                            <td class="px-1 py-1.5 text-right border-r border-b border-l-2 border-l-slate-300 text-emerald-700 font-semibold font-mono bg-emerald-50/30 text-[10px]" style="min-width: 64px;">${formatMatrixRecurringAmount(recSum.addTotal)}</td>
-                            <td class="px-1 py-1.5 text-right border-r border-b border-slate-200 text-rose-700 font-semibold font-mono bg-rose-50/30 text-[10px]" style="min-width: 64px;">${formatMatrixRecurringAmount(recSum.dedTotal)}</td>
-                            <td class="px-1 py-1.5 text-right border-r border-b border-slate-200 font-extrabold font-mono text-[10px] ${netCls}" style="min-width: 64px;">${netText}</td>
-                        `;
-                    } else {
-                        rowHtml += `
-                            <td class="px-1 py-1.5 text-right border-r border-b border-l-2 border-l-slate-300 text-slate-400 font-mono bg-indigo-50/20 text-[10px]" style="min-width: 64px;">—</td>
-                            <td class="px-1 py-1.5 text-right border-r border-b border-slate-200 text-slate-400 font-mono bg-indigo-50/20 text-[10px]" style="min-width: 64px;">—</td>
-                            <td class="px-1 py-1.5 text-right border-r border-b border-slate-200 text-slate-400 font-mono bg-indigo-50/20 text-[10px]" style="min-width: 64px;">—</td>
-                        `;
-                    }
-                }
 
                 const tr = document.createElement('tr');
                 tr.className = `hover:bg-brand-sky/20 transition-colors duration-200 ${empIdx % 2 !== 0 ? 'bg-slate-50/30' : ''}`;
@@ -42065,7 +42105,7 @@ ${slip.textSample}
             });
 
             // ══ FOOTER: TOTAL ROW ══
-            const totalAllow = sumGrandFood + sumGrandTrip + sumGrandOther;
+            const totalAllow = sumGrandAllowance;
             const dateFooterCellsHtml = isMetricMode
                 ? dates.map((d, idx) => {
                     const colSum = dailyMetricTotals[idx];
@@ -42087,15 +42127,12 @@ ${slip.textSample}
                     <td class="py-2 px-1 text-right font-mono ${matrixViewMode === 'food' ? 'bg-emerald-100 font-extrabold text-emerald-900' : ''} border-t-2 border-r border-b border-l-2 border-slate-300 text-[10px]">${sumGrandFood.toLocaleString('th-TH')}</td>
                     <td class="py-2 px-1 text-right font-mono ${matrixViewMode === 'trip' ? 'bg-indigo-100 font-extrabold text-indigo-900' : ''} border-t-2 border-r border-b border-slate-300 text-[10px]">${sumGrandTrip.toLocaleString('th-TH')}</td>
                     <td class="py-2 px-1 text-right font-mono border-t-2 border-r border-b border-slate-300 text-[10px]">${sumGrandOther.toLocaleString('th-TH')}</td>
+                    ${showAdminRecurringSummary ? `<td class="py-2 px-1 text-right font-mono font-bold text-emerald-800 bg-emerald-50 border-t-2 border-r border-b border-slate-300 text-[10px]">${adminRecurringData ? formatMatrixRecurringAmount(sumGrandRecAdd) : '—'}</td>` : ''}
                     <td class="py-2 px-1.5 text-right font-extrabold text-emerald-800 font-mono bg-emerald-100/80 border-t-2 border-r border-b border-l border-emerald-300 text-[10px]">${formatMoney(totalAllow, systemSettings.roundWelfare)}</td>
                     <td class="py-2 px-1 text-right font-mono text-rose-700 bg-rose-50 border-t-2 border-r border-b border-l-2 border-slate-300 text-[10px]">${systemSettings.ewfEstimateEnabled === false || !ewfEstimateActiveForCycle ? '—' : formatMoney(sumGrandEwfEstimate, systemSettings.roundEwf)}</td>
                     <td class="py-2 px-1 text-right font-mono text-rose-700 bg-rose-50 border-t-2 border-r border-b border-slate-300 text-[10px]">${formatMoney(sumGrandSsoEstimate, systemSettings.roundSSO)}</td>
                     <td class="py-2 px-1 text-right font-mono text-rose-700 bg-rose-50 border-t-2 border-r border-b border-slate-300 text-[10px]">${formatMoney(sumGrandAdvanceEstimate, systemSettings.roundNetPay)}</td>
-                    ${showAdminRecurringSummary ? `
-                    <td class="py-2 px-1 text-right font-mono font-bold text-emerald-800 bg-emerald-50 border-t-2 border-r border-b border-l-2 border-slate-300 text-[10px]">${adminRecurringData ? formatMatrixRecurringAmount(sumGrandRecAdd) : '—'}</td>
-                    <td class="py-2 px-1 text-right font-mono font-bold text-rose-800 bg-rose-50 border-t-2 border-r border-b border-slate-300 text-[10px]">${adminRecurringData ? formatMatrixRecurringAmount(sumGrandRecDed) : '—'}</td>
-                    <td class="py-2 px-1 text-right font-mono font-extrabold ${sumGrandRecNet >= 0 ? 'text-emerald-800' : 'text-rose-800'} bg-indigo-100 border-t-2 border-r border-b border-slate-300 text-[10px]">${adminRecurringData ? `${sumGrandRecNet > 0 ? '+' : ''}${formatMatrixRecurringAmount(sumGrandRecNet)}` : '—'}</td>
-                    ` : ''}
+                    ${showAdminRecurringSummary ? `<td class="py-2 px-1 text-right font-mono font-bold text-rose-800 bg-rose-50 border-t-2 border-r border-b border-slate-300 text-[10px]">${adminRecurringData ? formatMatrixRecurringAmount(sumGrandRecDed) : '—'}</td>` : ''}
                 </tr>
             `;
             tableFoot.innerHTML = footHtml;
@@ -43080,6 +43117,15 @@ ${slip.textSample}
                     showToast('โหลดข้อมูลใบลาไม่สำเร็จ จึงไม่สามารถพิมพ์ Matrix ได้', 'error');
                     return;
                 }
+                const showAdminRecurringSummary = isStrictFullAdmin();
+                let adminRecurringData = null;
+                if (showAdminRecurringSummary && currentCycleMonth) {
+                    try {
+                        adminRecurringData = await ensureMatrixRecurringLoaded(currentCycleMonth);
+                    } catch (recErr) {
+                        console.warn('[printMatrixLegal] recurring summary load skipped:', recErr);
+                    }
+                }
 
                 if (!dates || dates.length === 0) {
                     if (groupedPrintWindow) groupedPrintWindow.close();
@@ -43197,6 +43243,8 @@ ${slip.textSample}
                 let sumGrandEwfEstimate = 0;
                 let sumGrandSsoEstimate = 0;
                 let sumGrandAdvanceEstimate = 0;
+                let sumGrandRecAdd = 0;
+                let sumGrandRecDed = 0;
                 const estimatePeriodEndDate = dates[dates.length - 1] || '';
                 const ewfEstimateStartDate = String(systemSettings.ewfEstimateStartDate || '2026-10-01');
                 const ewfEstimateActiveForCycle = estimatePeriodEndDate >= ewfEstimateStartDate;
@@ -43310,7 +43358,16 @@ ${slip.textSample}
 
                     totalWagesCost = totalBaseWagesCost + totalOtWagesCost;
 
-                    const empAllowance = totalFoodSum + totalTripSum + totalOtherSum;
+                    const recSum = (showAdminRecurringSummary && adminRecurringData)
+                        ? summarizeEmployeeRecurringTotals(emp.id, adminRecurringData)
+                        : null;
+                    const recAddVal = recSum ? recSum.addTotal : 0;
+                    const recDedVal = recSum ? recSum.dedTotal : 0;
+                    if (recSum) {
+                        sumGrandRecAdd += recAddVal;
+                        sumGrandRecDed += recDedVal;
+                    }
+                    const empAllowance = totalFoodSum + totalTripSum + totalOtherSum + recAddVal;
                     const ewfRate = Math.max(0, Number(systemSettings.ewfEmployeeRate ?? 0.0025));
                     const estimatedEwf = (systemSettings.ewfEstimateEnabled === false || !ewfEstimateActiveForCycle)
                         ? null
@@ -43354,10 +43411,12 @@ ${slip.textSample}
                         <td class="col-allow" style="text-align:right;font-size:8.5px;font-family:monospace;padding-right:3px;border:1px solid #cbd5e1;border-left:2px solid #64748b;">${totalFoodSum > 0 ? totalFoodSum.toLocaleString() : '-'}</td>
                         <td class="col-allow" style="text-align:right;font-size:8.5px;font-family:monospace;padding-right:3px;border:1px solid #cbd5e1;">${totalTripSum > 0 ? totalTripSum.toLocaleString() : '-'}</td>
                         <td class="col-allow" style="text-align:right;font-size:8.5px;font-family:monospace;padding-right:3px;border:1px solid #cbd5e1;">${totalOtherSum > 0 ? totalOtherSum.toLocaleString() : '-'}</td>
+                        ${showAdminRecurringSummary ? `<td class="col-allow" style="text-align:right;font-size:8.5px;font-family:monospace;padding-right:3px;border:1px solid #cbd5e1;">${recSum ? formatMatrixRecurringAmount(recAddVal) : '—'}</td>` : ''}
                         <td class="col-allow" style="text-align:right;font-size:8.5px;font-weight:700;color:#065f46;background-color:#ecfdf5;font-family:monospace;padding-right:3px;border:1px solid #cbd5e1;">${empAllowance > 0 ? empAllowance.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}) : '0.00'}</td>
                         <td class="col-deduction" style="text-align:right;font-size:8.5px;font-weight:700;color:#be123c;background-color:#fff1f2;font-family:monospace;padding-right:3px;border:1px solid #cbd5e1;border-left:2px solid #64748b;">${estimatedEwf === null ? '—' : formatMoney(estimatedEwf, systemSettings.roundEwf)}</td>
                         <td class="col-deduction" style="text-align:right;font-size:8.5px;font-weight:700;color:#be123c;background-color:#fff1f2;font-family:monospace;padding-right:3px;border:1px solid #cbd5e1;">${formatMoney(estimatedSso, systemSettings.roundSSO)}</td>
                         <td class="col-deduction" style="text-align:right;font-size:8.5px;font-weight:700;color:#be123c;background-color:#fff1f2;font-family:monospace;padding-right:3px;border:1px solid #cbd5e1;">${formatMoney(estimatedAdvance, systemSettings.roundNetPay)}</td>
+                        ${showAdminRecurringSummary ? `<td class="col-deduction" style="text-align:right;font-size:8.5px;font-weight:700;color:#be123c;background-color:#fff1f2;font-family:monospace;padding-right:3px;border:1px solid #cbd5e1;">${recSum ? formatMatrixRecurringAmount(recDedVal) : '—'}</td>` : ''}
                     </tr>
                     `;
                 }).join('');
@@ -43547,8 +43606,8 @@ ${slip.textSample}
                     return `<th colspan="${span}" style="text-align:center;background-color:#e2e8f0;color:#0f172a;font-weight:700;font-size:9px;border:1px solid #94a3b8;border-bottom:1px solid #cbd5e1;">${start.monthFull} ${start.buddhistYear} (${start.dayNum}-${end.dayNum})</th>`;
                 }).join('')}
                 <th colspan="5" class="col-stat-group" style="text-align:center;background-color:#cbd5e1;color:#0f172a;font-weight:700;font-size:9px;border:1px solid #94a3b8;border-left:2px solid #64748b;">สรุปสถิติเวลา</th>
-                <th colspan="4" class="col-allow-group" style="text-align:center;background-color:#d1fae5;color:#065f46;font-weight:700;font-size:9px;border:1px solid #94a3b8;border-left:2px solid #64748b;">ค่าเบี้ยเลี้ยงและสวัสดิการ (บาท)</th>
-                <th colspan="3" title="กองทุนใช้ค่าจ้าง Matrix รวม OT โดยไม่มีฐานขั้นต่ำ/เพดาน; SSO คำนวณจากเงินเดือนฐานรายเดือน ไม่รวม OT/เบี้ยเลี้ยง; เบิกสำรองคิดจากยอดเบิกเงินสำรองที่อนุมัติแล้วในรอบบัญชี; เป็นยอดประมาณไม่ใช่ payroll จริง" class="col-deduction-group" style="text-align:center;background-color:#ffe4e6;color:#9f1239;font-weight:700;font-size:9px;border:1px solid #94a3b8;border-left:2px solid #64748b;">รายการหักประมาณการ* (บาท)</th>
+                <th colspan="${showAdminRecurringSummary ? 5 : 4}" class="col-allow-group" style="text-align:center;background-color:#d1fae5;color:#065f46;font-weight:700;font-size:9px;border:1px solid #94a3b8;border-left:2px solid #64748b;">ค่าเบี้ยเลี้ยงและสวัสดิการ (บาท)</th>
+                <th colspan="${showAdminRecurringSummary ? 4 : 3}" title="กองทุนใช้ค่าจ้าง Matrix รวม OT โดยไม่มีฐานขั้นต่ำ/เพดาน; SSO คำนวณจากเงินเดือนฐานรายเดือน ไม่รวม OT/เบี้ยเลี้ยง; เบิกสำรองคิดจากยอดเบิกเงินสำรองที่อนุมัติแล้วในรอบบัญชี; เป็นยอดประมาณไม่ใช่ payroll จริง" class="col-deduction-group" style="text-align:center;background-color:#ffe4e6;color:#9f1239;font-weight:700;font-size:9px;border:1px solid #94a3b8;border-left:2px solid #64748b;">รายการหักประมาณการ* (บาท)</th>
             </tr>
             <tr>
                 ${dateMeta.map(m => {
@@ -43568,10 +43627,12 @@ ${slip.textSample}
                 <th class="col-allow" style="text-align:right;background-color:#d1fae5;color:#065f46;font-weight:700;border:1px solid #cbd5e1;border-left:2px solid #64748b;font-size:7.5px;padding-right:3px;">ค่าข้าว</th>
                 <th class="col-allow" style="text-align:right;background-color:#d1fae5;color:#065f46;font-weight:700;border:1px solid #cbd5e1;font-size:7.5px;padding-right:3px;">ค่าเที่ยว</th>
                 <th class="col-allow" style="text-align:right;background-color:#d1fae5;color:#065f46;font-weight:700;border:1px solid #cbd5e1;font-size:7.5px;padding-right:3px;">ค่าอื่นๆ</th>
+                ${showAdminRecurringSummary ? `<th class="col-allow" style="text-align:right;background-color:#d1fae5;color:#065f46;font-weight:700;border:1px solid #cbd5e1;font-size:7.5px;padding-right:3px;">เพิ่มประจำ</th>` : ''}
                 <th class="col-allow" style="text-align:right;background-color:#a7f3d0;color:#065f46;font-weight:700;border:1px solid #cbd5e1;font-size:7.5px;padding-right:3px;">รวมเงิน</th>
                 <th class="col-deduction" title="ใช้ค่าจ้างที่ Matrix คำนวณรวม OT ไม่มีขั้นต่ำ/เพดาน" style="text-align:right;background-color:#ffe4e6;color:#9f1239;font-weight:700;border:1px solid #cbd5e1;border-left:2px solid #64748b;font-size:7.5px;padding-right:3px;">กองทุนสงเคราะห์*</th>
                 <th class="col-deduction" title="คำนวณจากเงินเดือนฐานรายเดือน ไม่รวม OT/เบี้ยเลี้ยง" style="text-align:right;background-color:#ffe4e6;color:#9f1239;font-weight:700;border:1px solid #cbd5e1;font-size:7.5px;padding-right:3px;">ประกันสังคม*</th>
                 <th class="col-deduction" title="ยอดเบิกเงินสำรองที่อนุมัติแล้วในรอบบัญชี" style="text-align:right;background-color:#ffe4e6;color:#9f1239;font-weight:700;border:1px solid #cbd5e1;font-size:7.5px;padding-right:3px;">เบิกสำรอง*</th>
+                ${showAdminRecurringSummary ? `<th class="col-deduction" title="รวมเงินหักประจำรอบบัญชีนี้" style="text-align:right;background-color:#ffe4e6;color:#9f1239;font-weight:700;border:1px solid #cbd5e1;font-size:7.5px;padding-right:3px;">หักประจำ</th>` : ''}
             </tr>
         </thead>
         <tbody>
@@ -43589,10 +43650,12 @@ ${slip.textSample}
                 <td class="col-allow" style="text-align:right;font-family:monospace;font-size:8.5px;padding-right:3px;border:1px solid #94a3b8;border-left:2px solid #64748b;">${sumGrandFood.toLocaleString()}</td>
                 <td class="col-allow" style="text-align:right;font-family:monospace;font-size:8.5px;padding-right:3px;border:1px solid #94a3b8;">${sumGrandTrip.toLocaleString()}</td>
                 <td class="col-allow" style="text-align:right;font-family:monospace;font-size:8.5px;padding-right:3px;border:1px solid #94a3b8;">${sumGrandOther.toLocaleString()}</td>
+                ${showAdminRecurringSummary ? `<td class="col-allow" style="text-align:right;font-family:monospace;font-size:8.5px;padding-right:3px;border:1px solid #94a3b8;">${adminRecurringData ? formatMatrixRecurringAmount(sumGrandRecAdd) : '—'}</td>` : ''}
                 <td class="col-allow" style="text-align:right;color:#065f46;background-color:#a7f3d0;font-family:monospace;font-size:9px;padding-right:3px;border:1px solid #94a3b8;">${sumGrandAllowance.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
                 <td class="col-deduction" style="text-align:right;color:#be123c;background-color:#ffe4e6;font-family:monospace;font-size:8.5px;padding-right:3px;border:1px solid #94a3b8;border-left:2px solid #64748b;">${systemSettings.ewfEstimateEnabled === false || !ewfEstimateActiveForCycle ? '—' : formatMoney(sumGrandEwfEstimate, systemSettings.roundEwf)}</td>
                 <td class="col-deduction" style="text-align:right;color:#be123c;background-color:#ffe4e6;font-family:monospace;font-size:8.5px;padding-right:3px;border:1px solid #94a3b8;">${formatMoney(sumGrandSsoEstimate, systemSettings.roundSSO)}</td>
                 <td class="col-deduction" style="text-align:right;color:#be123c;background-color:#ffe4e6;font-family:monospace;font-size:8.5px;padding-right:3px;border:1px solid #94a3b8;">${formatMoney(sumGrandAdvanceEstimate, systemSettings.roundNetPay)}</td>
+                ${showAdminRecurringSummary ? `<td class="col-deduction" style="text-align:right;color:#be123c;background-color:#ffe4e6;font-family:monospace;font-size:8.5px;padding-right:3px;border:1px solid #94a3b8;">${adminRecurringData ? formatMatrixRecurringAmount(sumGrandRecDed) : '—'}</td>` : ''}
             </tr>
         </tfoot>
     </table>
@@ -43707,7 +43770,7 @@ ${slip.textSample}
             }
         }
 
-        function buildMatrixTimecardEmployeeBlock_(emp, slots, matrixProjectFilter, currentCycleMonth, ewfEstimateActiveForCycle, dates) {
+        function buildMatrixTimecardEmployeeBlock_(emp, slots, matrixProjectFilter, currentCycleMonth, ewfEstimateActiveForCycle, dates, adminRecurringData = null) {
             let workedDaysCount = 0;
             let lateDaysCount = 0;
             let lateMinutesSum = 0;
@@ -43856,8 +43919,14 @@ ${slip.textSample}
                 weeksHtml += `<tr class="tc-date-row">${dateCellsHtml}</tr><tr class="tc-data-row">${dataCellsHtml}</tr>`;
             }
 
+            const showAdminRecurringSummary = isStrictFullAdmin();
+            const recSum = (showAdminRecurringSummary && adminRecurringData)
+                ? summarizeEmployeeRecurringTotals(emp.id, adminRecurringData)
+                : null;
+            const recAddVal = recSum ? recSum.addTotal : 0;
+            const recDedVal = recSum ? recSum.dedTotal : 0;
             const totalWagesCost = totalBaseWagesCost + totalOtWagesCost;
-            const totalAllow = totalFoodSum + totalTripSum + totalOtherSum;
+            const totalAllow = totalFoodSum + totalTripSum + totalOtherSum + recAddVal;
             const ewfRate = Math.max(0, Number(systemSettings.ewfEmployeeRate ?? 0.0025));
             const estimatedEwf = (systemSettings.ewfEstimateEnabled === false || !ewfEstimateActiveForCycle)
                 ? null
@@ -43870,7 +43939,7 @@ ${slip.textSample}
                 : 0;
             const estimatedSso = applyRounding(ssoWageBase * Math.max(0, Number(systemSettings.ssoRate ?? 0.05)), systemSettings.roundSSO);
             const estimatedAdvance = getAdvanceAmountForEmpInCycle(emp.id, currentCycleMonth);
-            const totalDed = (estimatedEwf || 0) + estimatedSso + estimatedAdvance;
+            const totalDed = (estimatedEwf || 0) + estimatedSso + estimatedAdvance + recDedVal;
 
             const latestProject = typeof getLatestProjectForEmp === 'function' ? getLatestProjectForEmp(emp.id, dates) : (emp.project || '-');
             const projAndPos = `${latestProject || '-'} / ${emp.position || '-'}`;
@@ -43913,6 +43982,7 @@ ${slip.textSample}
                             <span>ค่าข้าว <b>${totalFoodSum.toLocaleString('th-TH')}</b></span>
                             <span>ค่าเที่ยว <b>${totalTripSum.toLocaleString('th-TH')}</b></span>
                             <span>ค่าอื่นๆ <b>${totalOtherSum.toLocaleString('th-TH')}</b></span>
+                            ${showAdminRecurringSummary ? `<span>เพิ่มประจำ <b>${recSum ? formatMatrixRecurringAmount(recAddVal) : '—'}</b></span>` : ''}
                         </div>
                         <span class="txt-emerald"><b>(รวม +${formatMoney(totalAllow, systemSettings.roundWelfare)} บ.)</b></span>
                     </div>
@@ -43922,6 +43992,7 @@ ${slip.textSample}
                             <span>กองทุนสงเคราะห์* <b>${estimatedEwf === null ? '—' : formatMoney(estimatedEwf, systemSettings.roundEwf)}</b></span>
                             <span>ประกันสังคม* <b>${formatMoney(estimatedSso, systemSettings.roundSSO)}</b></span>
                             <span>เบิกสำรอง* <b>${formatMoney(estimatedAdvance, systemSettings.roundNetPay)}</b></span>
+                            ${showAdminRecurringSummary ? `<span>หักประจำ <b>${recSum ? formatMatrixRecurringAmount(recDedVal) : '—'}</b></span>` : ''}
                         </div>
                         <span class="txt-rose"><b>(รวม -${formatMoney(totalDed, systemSettings.roundNetPay)} บ.)</b></span>
                     </div>
@@ -43958,6 +44029,14 @@ ${slip.textSample}
                     if (printWin) printWin.close();
                     showToast('โหลดข้อมูลใบลาไม่สำเร็จ จึงไม่สามารถพิมพ์ใบบันทึกเวลาได้', 'error');
                     return;
+                }
+                let adminRecurringData = null;
+                if (isStrictFullAdmin() && currentCycleMonth) {
+                    try {
+                        adminRecurringData = await ensureMatrixRecurringLoaded(currentCycleMonth);
+                    } catch (recErr) {
+                        console.warn('[printMatrixTimecards] recurring summary load skipped:', recErr);
+                    }
                 }
 
                 const matrixSearchEl = document.getElementById('matrixEmpSearch');
@@ -44026,7 +44105,7 @@ ${slip.textSample}
                 const ewfEstimateActiveForCycle = estimatePeriodEndDate >= ewfEstimateStartDate;
 
                 const empBlocksHtml = filteredEmps.map(emp =>
-                    buildMatrixTimecardEmployeeBlock_(emp, slots, matrixProjectFilter, currentCycleMonth, ewfEstimateActiveForCycle, dates)
+                    buildMatrixTimecardEmployeeBlock_(emp, slots, matrixProjectFilter, currentCycleMonth, ewfEstimateActiveForCycle, dates, adminRecurringData)
                 ).join('');
 
                 const companyName = (typeof getCompanyInfo === 'function' ? getCompanyInfo().name : '') || 'บริษัท บุรีรัมย์ธงชัยก่อสร้าง จำกัด';
