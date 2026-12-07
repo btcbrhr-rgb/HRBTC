@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <!-- สีของแถบเบราว์เซอร์มือถือให้ตรงธีมหลักของระบบ -->
     <meta name="theme-color" content="#0E3A5D">
     <meta name="mobile-web-app-capable" content="yes">
@@ -53,9 +53,9 @@
     <script>
         (function () {
             var deferredInstallPrompt = null;
-            var installDismissKey = 'hrbtc_pwa_install_prompt_dismiss_until';
-            var installDismissDays = 30;
-            var installPromptTimer = null;
+            var legacyInstallDismissKey = 'hrbtc_pwa_install_prompt_dismiss_until';
+            var installPromptDismissedThisVisit = false;
+            var isInstalledInCurrentSession = false;
             var requestedMode = new URLSearchParams(window.location.search).get('mode');
             var hasActiveSession = sessionStorage.getItem('is_logged_in') === 'true' &&
                 !!sessionStorage.getItem('logged_in_emp_id');
@@ -63,19 +63,10 @@
                 sessionStorage.setItem('hrbtc_app_mode', requestedMode);
                 sessionStorage.setItem('is_admin_mode', requestedMode === 'admin' ? 'true' : 'false');
             }
-
-            window.addEventListener('beforeinstallprompt', function (event) {
-                event.preventDefault();
-                deferredInstallPrompt = event;
-            });
-
-            window.addEventListener('appinstalled', function () {
-                deferredInstallPrompt = null;
-                try {
-                    localStorage.setItem(installDismissKey, String(Date.now() + (365 * 24 * 60 * 60 * 1000)));
-                } catch (e) {}
-                hidePwaInstallPrompt(false);
-            });
+            try {
+                // ล้างค่าจำกัดการแสดงผลแบบเดิม (30/365 วัน) เพื่อให้ระบบแสดงคำแนะนำใหม่เสมอเมื่อยังไม่ติดตั้งหรือหลังถูกลบ
+                localStorage.removeItem(legacyInstallDismissKey);
+            } catch (e) {}
 
             function isStandaloneMode() {
                 return window.matchMedia('(display-mode: standalone)').matches ||
@@ -98,102 +89,223 @@
                 return isStandaloneMode() && (isMobileDevice() || isAppleMobile());
             }
 
+            function detectInAppContext() {
+                var ua = window.navigator.userAgent || '';
+                var isLINE = /Line\//i.test(ua);
+                var isFB = /FBAN|FBAV|FBIOS|FBSS/i.test(ua);
+                var isIG = /Instagram/i.test(ua);
+                var isTwitter = /Twitter(?:Android|iPhone)|twitt/i.test(ua);
+                var isTikTok = /musical_ly|TikTok/i.test(ua);
+                var isIOS = isAppleMobile();
+                var isAndroid = /Android/i.test(ua);
+                var isSafariUA = /Safari/i.test(ua) && !/CriOS|Chrome|OPiOS|EdgiOS|FxiOS/i.test(ua);
+                var isIOSWV = isIOS && !isStandaloneMode() && !isSafariUA && !isLINE && !isFB && !isIG && !isTwitter;
+                var isAndWV = isAndroid && (/\bwv\b/.test(ua) || (!/Chrome\/\d+/.test(ua) && /Version\/\d+/.test(ua)));
+                var isInApp = isLINE || isFB || isIG || isTwitter || isTikTok || isIOSWV || isAndWV;
+                var appName = isLINE ? 'LINE' : isFB ? 'Facebook' : isIG ? 'Instagram' : isTwitter ? 'X' : isTikTok ? 'TikTok' : 'แอปภายใน';
+                return {
+                    isLINE: isLINE,
+                    isFB: isFB,
+                    isIG: isIG,
+                    isTwitter: isTwitter,
+                    isTikTok: isTikTok,
+                    isIOS: isIOS,
+                    isAndroid: isAndroid,
+                    isInApp: isInApp,
+                    appName: appName
+                };
+            }
+
+            function isAdminEntryContext() {
+                try {
+                    var params = new URLSearchParams(window.location.search);
+                    if (params.get('mode') === 'admin') return true;
+                    if (sessionStorage.getItem('is_admin_mode') === 'true') return true;
+                    if (sessionStorage.getItem('hrbtc_app_mode') === 'admin') return true;
+                    var adminApp = document.getElementById('admin-app');
+                    if (adminApp && !adminApp.classList.contains('hidden')) return true;
+                } catch (e) {}
+                return false;
+            }
+
+            function hasBlockingAuthModalOpen() {
+                var blockingIds = ['inapp-overlay', 'pin-login-modal', 'pin-setup-modal', 'pin-confirm-modal', 'pin-lockout-modal', 'pin-error-modal'];
+                for (var i = 0; i < blockingIds.length; i++) {
+                    var el = document.getElementById(blockingIds[i]);
+                    if (el && !el.classList.contains('hidden')) return true;
+                }
+                return false;
+            }
+
+            async function checkIsPwaInstalledOnDevice() {
+                if (isStandaloneMode() || isInstalledInCurrentSession) return true;
+                if (typeof navigator.getInstalledRelatedApps === 'function') {
+                    try {
+                        var apps = await Promise.race([
+                            navigator.getInstalledRelatedApps(),
+                            new Promise(function (resolve) { window.setTimeout(function () { resolve([]); }, 800); })
+                        ]);
+                        if (Array.isArray(apps) && apps.length > 0) return true;
+                    } catch (e) {}
+                }
+                return false;
+            }
+
             window.HRBTC_PWA = {
                 isStandaloneMode: isStandaloneMode,
                 isMobileDevice: isMobileDevice,
-                isMobilePwaApp: isMobilePwaApp
+                isMobilePwaApp: isMobilePwaApp,
+                detectInAppContext: detectInAppContext,
+                checkIsPwaInstalledOnDevice: checkIsPwaInstalledOnDevice
             };
 
-            function isInstallPromptDismissed() {
-                try {
-                    var until = Number(localStorage.getItem(installDismissKey) || '0');
-                    return until > Date.now();
-                } catch (e) {
-                    return false;
+            function renderPwaInstallGuideModal(isAlreadyInstalled) {
+                var ctx = detectInAppContext();
+                var targetBrowser = ctx.isIOS ? 'Safari' : 'Chrome';
+                var banner = document.getElementById('pwa-guide-context-banner');
+                var step1Card = document.getElementById('pwa-guide-step-1');
+                var step2Card = document.getElementById('pwa-guide-step-2');
+                var step1Desc = document.getElementById('pwa-guide-step1-desc');
+                var step2Desc = document.getElementById('pwa-guide-step2-desc');
+                var copyRow = document.getElementById('pwa-guide-copy-row');
+                var actionBtn = document.getElementById('pwa-install-prompt-action-btn');
+                var actionLabel = document.getElementById('pwa-install-prompt-action-label');
+
+                if (banner) {
+                    if (isAlreadyInstalled) {
+                        banner.className = 'mt-3 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-900';
+                        banner.textContent = '✓ เครื่องนี้ติดตั้งแอป HRBTC แล้ว — กรุณาเปิดจากไอคอน HRBTC บนหน้าจอโฮมเพื่อใช้งานเต็มจอและเปิดรับแจ้งเตือน';
+                    } else if (ctx.isInApp) {
+                        banner.className = 'mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900';
+                        banner.textContent = '⚠️ คุณกำลังเปิดผ่าน ' + ctx.appName + ' — กรุณากดเปิดใน ' + targetBrowser + ' ก่อน จึงจะเพิ่มลงหน้าจอโฮมได้';
+                    } else {
+                        banner.className = 'mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900';
+                        banner.textContent = '✓ กำลังเปิดใน ' + targetBrowser + ' — ทำตามขั้นตอนด้านล่างเพื่อเพิ่มลงหน้าจอโฮม';
+                    }
+                }
+
+                if (step1Card && step2Card) {
+                    step1Card.classList.toggle('border-amber-300', ctx.isInApp);
+                    step1Card.classList.toggle('bg-amber-50/60', ctx.isInApp);
+                    step1Card.classList.toggle('border-slate-200', !ctx.isInApp);
+                    step1Card.classList.toggle('bg-slate-50', !ctx.isInApp);
+                    step2Card.classList.toggle('border-blue-300', !ctx.isInApp);
+                    step2Card.classList.toggle('bg-blue-50/50', !ctx.isInApp);
+                    step2Card.classList.toggle('border-slate-200', ctx.isInApp);
+                    step2Card.classList.toggle('bg-slate-50', ctx.isInApp);
+                }
+
+                if (step1Desc) {
+                    step1Desc.innerHTML = ctx.isIOS
+                        ? 'แตะ <strong>⋯</strong> หรือปุ่มแชร์ → เลือก <strong>“เปิดใน Safari”</strong> (หากเปิดใน Safari แล้ว ข้ามไปขั้นที่ 2 ได้เลย)'
+                        : 'แตะเมนู <strong>⋮</strong> มุมขวาบน → เลือก <strong>“เปิดใน Chrome”</strong> (หรือกดปุ่มเปิดใน Chrome ด้านล่าง)';
+                }
+
+                if (step2Desc) {
+                    step2Desc.innerHTML = ctx.isIOS
+                        ? 'ใน Safari แตะปุ่ม <strong>แชร์</strong> <i class="fa-solid fa-arrow-up-from-square text-blue-600" aria-hidden="true"></i> ด้านล่าง → เลือก <strong>“เพิ่มไปยังหน้าจอโฮม”</strong> → แตะ <strong>“เพิ่ม”</strong>'
+                        : deferredInstallPrompt
+                            ? 'กดปุ่ม <strong>“ติดตั้งแอปทันที”</strong> ด้านล่าง แล้วกด <strong>“ติดตั้ง”</strong> เพื่อวางไอคอนบนหน้าจอโฮม'
+                            : 'ใน Chrome แตะเมนู <strong>⋮</strong> มุมขวาบน → เลือก <strong>“ติดตั้งแอป”</strong> หรือ <strong>“เพิ่มลงในหน้าจอหลัก”</strong>';
+                }
+
+                if (copyRow) {
+                    copyRow.classList.toggle('hidden', !ctx.isInApp);
+                }
+
+                if (actionBtn && actionLabel) {
+                    if (deferredInstallPrompt && !ctx.isInApp) {
+                        actionLabel.textContent = 'ติดตั้งแอปทันที';
+                    } else if (ctx.isInApp) {
+                        actionLabel.textContent = ctx.isIOS && !ctx.isLINE ? 'คัดลอกลิงก์เปิดใน Safari' : 'เปิดใน ' + targetBrowser;
+                    } else {
+                        actionLabel.textContent = 'เข้าใจแล้ว / ใช้งานต่อ';
+                    }
                 }
             }
+
+            window.openPwaInstallGuide = async function (forceShow) {
+                var modal = document.getElementById('pwa-install-prompt');
+                if (!modal) return;
+                if (modal.parentElement !== document.body) document.body.appendChild(modal);
+                var installed = await checkIsPwaInstalledOnDevice();
+                if (!forceShow && installed) return;
+                renderPwaInstallGuideModal(installed);
+                modal.classList.remove('hidden');
+            };
 
             function dismissInstallPrompt() {
-                try {
-                    var until = Date.now() + (installDismissDays * 24 * 60 * 60 * 1000);
-                    localStorage.setItem(installDismissKey, String(until));
-                } catch (e) {}
-                hidePwaInstallPrompt(false);
+                installPromptDismissedThisVisit = true;
+                hidePwaInstallPrompt();
             }
             window.dismissPwaInstallPrompt = dismissInstallPrompt;
-
-            function hidePwaInstallPrompt(rememberDismissal) {
-                var modal = document.getElementById('pwa-install-prompt');
-                if (installPromptTimer) {
-                    window.clearTimeout(installPromptTimer);
-                    installPromptTimer = null;
-                }
-                if (modal) modal.classList.add('hidden');
-                if (rememberDismissal) dismissInstallPrompt();
-            }
-
-            function showPwaInstallGuide() {
-                var modal = document.getElementById('pwa-install-prompt');
-                var guide = document.getElementById('pwa-install-guide');
-                var guideText = document.getElementById('pwa-install-guide-text');
-                var buttonLabel = document.getElementById('pwa-install-prompt-action-label');
-                if (!modal || !guide || !guideText) return;
-
-                guideText.textContent = isAppleMobile()
-                    ? 'ใน Safari แตะปุ่มแชร์ แล้วเลือก “เพิ่มไปยังหน้าจอโฮม” จากนั้นแตะ “เพิ่ม”'
-                    : 'เปิดเมนูของเบราว์เซอร์ แล้วเลือก “ติดตั้งแอป” หรือ “เพิ่มไปยังหน้าจอหลัก”';
-                guide.classList.remove('hidden');
-                modal.classList.remove('hidden');
-                if (buttonLabel) buttonLabel.textContent = 'ปิดหน้าต่าง';
-                if (installPromptTimer) window.clearTimeout(installPromptTimer);
-                installPromptTimer = window.setTimeout(function () {
-                    dismissInstallPrompt();
-                }, 20000);
-            }
-
-            window.showPwaInstallPromptAfterLogin = function () {
-                var modal = document.getElementById('pwa-install-prompt');
-                var guide = document.getElementById('pwa-install-guide');
-                var buttonLabel = document.getElementById('pwa-install-prompt-action-label');
-                if (!modal || !isMobileDevice() || isStandaloneMode() || isInstallPromptDismissed()) return;
-
-                if (guide) guide.classList.add('hidden');
-                if (buttonLabel) buttonLabel.textContent = 'ติดตั้งแอป';
-                modal.classList.remove('hidden');
-                installPromptTimer = window.setTimeout(function () {
-                    dismissInstallPrompt();
-                }, 12000);
+            window.resetPwaInstallPromptState = function () {
+                installPromptDismissedThisVisit = false;
             };
 
-            window.handlePwaInstallPromptAction = function () {
-                var guide = document.getElementById('pwa-install-guide');
-                if (guide && !guide.classList.contains('hidden')) {
-                    dismissInstallPrompt();
-                    return;
-                }
-
-                if (!deferredInstallPrompt) {
-                    showPwaInstallGuide();
-                    return;
-                }
-
-                deferredInstallPrompt.prompt();
-                deferredInstallPrompt.userChoice.then(function (choice) {
-                    if (choice.outcome === 'dismissed') {
-                        dismissInstallPrompt();
-                    } else {
-                        try {
-                            localStorage.setItem(installDismissKey, String(Date.now() + (365 * 24 * 60 * 60 * 1000)));
-                        } catch (e) {}
-                        hidePwaInstallPrompt(false);
-                    }
-                }).catch(function (error) {
-                    console.warn('[PWA] Native install prompt failed:', error);
-                    showPwaInstallGuide();
-                }).finally(function () {
-                    deferredInstallPrompt = null;
-                });
+            function hidePwaInstallPrompt() {
+                var modal = document.getElementById('pwa-install-prompt');
+                if (modal) modal.classList.add('hidden');
             }
+
+            window.showPwaInstallPromptAfterLogin = async function () {
+                if (!isMobileDevice() || isStandaloneMode() || isAdminEntryContext() || installPromptDismissedThisVisit) return;
+                if (hasBlockingAuthModalOpen()) return;
+                var installed = await checkIsPwaInstalledOnDevice();
+                if (installed) return;
+                await window.openPwaInstallGuide(false);
+            };
+            window.showPwaInstallPromptIfNeeded = window.showPwaInstallPromptAfterLogin;
+
+            window.handlePwaInstallPromptAction = function () {
+                var ctx = detectInAppContext();
+                if (deferredInstallPrompt && !ctx.isInApp) {
+                    deferredInstallPrompt.prompt();
+                    deferredInstallPrompt.userChoice.then(function (choice) {
+                        if (choice && choice.outcome === 'accepted') {
+                            isInstalledInCurrentSession = true;
+                            hidePwaInstallPrompt();
+                            if (typeof showToast === 'function') {
+                                showToast('✅ ติดตั้งแอป HRBTC สำเร็จ — เปิดจากหน้าจอโฮมเพื่อใช้งานเต็มจอและเปิดรับแจ้งเตือน', 'success');
+                            }
+                        } else {
+                            dismissInstallPrompt();
+                        }
+                    }).catch(function (error) {
+                        console.warn('[PWA] Native install prompt failed:', error);
+                        renderPwaInstallGuideModal(false);
+                    }).finally(function () {
+                        deferredInstallPrompt = null;
+                    });
+                    return;
+                }
+
+                if (ctx.isInApp) {
+                    if (typeof inappTryOpenExternal === 'function') {
+                        inappTryOpenExternal();
+                    } else if (typeof inappCopyUrl === 'function') {
+                        inappCopyUrl();
+                    }
+                    return;
+                }
+
+                dismissInstallPrompt();
+            };
+
+            window.addEventListener('beforeinstallprompt', function (event) {
+                event.preventDefault();
+                deferredInstallPrompt = event;
+                var modal = document.getElementById('pwa-install-prompt');
+                if (modal && !modal.classList.contains('hidden')) {
+                    renderPwaInstallGuideModal(false);
+                }
+            });
+
+            window.addEventListener('appinstalled', function () {
+                deferredInstallPrompt = null;
+                isInstalledInCurrentSession = true;
+                hidePwaInstallPrompt();
+            });
 
             if ('serviceWorker' in navigator) {
                 window.addEventListener('load', function () {
@@ -1257,6 +1369,36 @@
             .approval-stat-card:hover { transform: none; }
         }
 
+        /* ===== MOBILE FULLSCREEN & PWA SAFE-AREA RESPONSIVE ===== */
+        @media (max-width: 767px), (display-mode: standalone) {
+            html, body {
+                overscroll-behavior-y: contain;
+            }
+            #app {
+                max-width: 100% !important;
+                border-left: 0 !important;
+                border-right: 0 !important;
+                box-shadow: none !important;
+            }
+            #app > header {
+                padding-top: calc(1.25rem + env(safe-area-inset-top, 0px));
+            }
+            #app > main#main-content {
+                padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+            }
+            #bottom-nav {
+                max-width: 100% !important;
+                padding-bottom: calc(0.625rem + env(safe-area-inset-bottom, 0px));
+            }
+            #more-menu-panel {
+                bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+            }
+            #login-container {
+                padding-top: calc(1.5rem + env(safe-area-inset-top, 0px));
+                padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+            }
+        }
+
         /* ===== 🎨 LOGIN PAGE ENHANCEMENTS ===== */
         #login-container {
             background: linear-gradient(135deg, #0E3A5D 0%, #14557F 40%, #1a6b9a 70%, #22C55E 100%) !important;
@@ -2317,7 +2459,7 @@
 
     <!-- กรอบจำลองหน้าจอมือถือ (Mobile Frame) เพื่อแสดงผลได้พรีเมียมทุกแพลตฟอร์ม -->
     <div id="app"
-        class="w-full max-w-md bg-white h-[100dvh] shadow-2xl relative flex flex-col pb-24 overflow-hidden border-x border-slate-100">
+        class="w-full max-w-full md:max-w-md bg-white h-[100dvh] shadow-2xl relative flex flex-col pb-24 overflow-hidden border-x border-slate-100">
 
         <div id="notification-panel"
             class="fixed inset-0 z-[var(--z-modal)] hidden bg-slate-950/60 backdrop-blur-sm p-3 sm:p-4 flex items-center justify-center"
@@ -2436,36 +2578,92 @@
         </div>
 
         <div id="pwa-install-prompt"
-            class="fixed inset-0 z-[var(--z-modal)] hidden bg-slate-950/60 backdrop-blur-sm p-4 flex items-center justify-center"
+            class="fixed inset-0 z-[var(--z-modal)] hidden bg-slate-950/70 backdrop-blur-sm p-3 sm:p-4 flex items-center justify-center"
             role="presentation">
-            <section class="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl"
+            <section class="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-3xl bg-white p-4 sm:p-5 shadow-2xl border border-slate-100"
                 role="dialog" aria-modal="true" aria-labelledby="pwa-install-prompt-title"
                 aria-describedby="pwa-install-prompt-description">
-                <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-700">
-                    <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="5" y="2" width="14" height="20" rx="2"></rect>
-                        <path d="M12 18h.01"></path>
-                        <path d="M12 6v7"></path>
-                        <path d="m9 10 3 3 3-3"></path>
-                    </svg>
-                </div>
-                <h2 id="pwa-install-prompt-title" class="text-center text-lg font-bold text-slate-900">ติดตั้ง HRBTC บนมือถือ</h2>
-                <p id="pwa-install-prompt-description" class="mt-2 text-center text-sm leading-6 text-slate-600">
-                    เพิ่มแอปไว้บนหน้าจอหลัก เพื่อเปิดใช้งานได้สะดวก
-                </p>
-                <div id="pwa-install-guide" class="hidden mt-4 rounded-xl bg-blue-50 p-4 text-sm leading-6 text-blue-900" aria-live="polite">
-                    <p id="pwa-install-guide-text"></p>
-                </div>
-                <div class="mt-5 grid grid-cols-2 gap-3">
-                    <button type="button" onclick="window.dismissPwaInstallPrompt()"
-                        class="min-h-11 rounded-xl bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-200">
-                        ไว้ภายหลัง
+                <div class="flex items-start justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <img src="/icons/icon-192.png" alt="HRBTC" class="h-11 w-11 shrink-0 rounded-2xl border border-slate-200 bg-slate-50 object-cover shadow-sm">
+                        <div class="min-w-0">
+                            <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                                <i class="fa-solid fa-book-open" aria-hidden="true"></i> คู่มือติดตั้งแอป 1 หน้า
+                            </span>
+                            <h2 id="pwa-install-prompt-title" class="mt-0.5 text-base font-bold text-slate-900 truncate">เพิ่ม HRBTC ลงหน้าจอโฮม</h2>
+                        </div>
+                    </div>
+                    <button type="button" onclick="window.dismissPwaInstallPrompt()" title="ปิดชั่วคราว" aria-label="ปิดคำแนะนำติดตั้งแอป"
+                        class="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
                     </button>
-                    <button type="button" onclick="handlePwaInstallPromptAction()"
-                        class="min-h-11 rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-800">
+                </div>
+
+                <p id="pwa-install-prompt-description" class="mt-1.5 text-xs leading-5 text-slate-600">
+                    ติดตั้งเป็นแอปเต็มจอบนมือถือเพื่อลงเวลา ลา ดูสลิป และเปิดรับการแจ้งเตือนสำคัญ
+                </p>
+
+                <div id="pwa-guide-context-banner" class="mt-3 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-900" aria-live="polite">
+                    ทำตาม 3 ขั้นตอนสั้น ๆ ด้านล่างเพื่อติดตั้งแอปลงหน้าจอโฮม
+                </div>
+
+                <ol class="mt-3 space-y-2 text-xs leading-5 text-slate-700">
+                    <li id="pwa-guide-step-1" class="rounded-2xl border border-slate-200 bg-slate-50 p-3 transition-colors">
+                        <div class="flex items-start gap-2.5">
+                            <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blue-700 text-[11px] font-bold text-white">1</span>
+                            <div class="min-w-0 flex-1">
+                                <p class="font-bold text-slate-900">เปิดใน Safari (iPhone) หรือ Chrome (Android)</p>
+                                <p id="pwa-guide-step1-desc" class="mt-0.5 text-[11px] text-slate-600">
+                                    หากเปิดจาก LINE / Facebook ให้กดปุ่มแชร์หรือเมนู ⋮ แล้วเลือก “เปิดใน Safari / Chrome”
+                                </p>
+                            </div>
+                        </div>
+                    </li>
+                    <li id="pwa-guide-step-2" class="rounded-2xl border border-slate-200 bg-slate-50 p-3 transition-colors">
+                        <div class="flex items-start gap-2.5">
+                            <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blue-700 text-[11px] font-bold text-white">2</span>
+                            <div class="min-w-0 flex-1">
+                                <p class="font-bold text-slate-900">กด “เพิ่มลงในหน้าจอโฮม”</p>
+                                <p id="pwa-guide-step2-desc" class="mt-0.5 text-[11px] text-slate-600">
+                                    Safari: แตะแชร์ → เพิ่มไปยังหน้าจอโฮม | Chrome: แตะเมนู ⋮ → ติดตั้งแอป / เพิ่มลงหน้าจอหลัก
+                                </p>
+                            </div>
+                        </div>
+                    </li>
+                    <li class="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-3">
+                        <div class="flex items-start gap-2.5">
+                            <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[11px] font-bold text-white">3</span>
+                            <div class="min-w-0 flex-1">
+                                <p class="font-bold text-slate-900">เปิดไอคอน HRBTC → กด “เปิดการแจ้งเตือน”</p>
+                                <p class="mt-0.5 text-[11px] text-slate-600">
+                                    เปิดแอปจากหน้าจอโฮม แล้วกดอนุญาตการแจ้งเตือนเมื่อเข้าสู่ระบบ
+                                </p>
+                            </div>
+                        </div>
+                    </li>
+                </ol>
+
+                <div id="pwa-guide-copy-row" class="hidden mt-2.5">
+                    <button type="button" onclick="if (typeof inappCopyUrl === 'function') inappCopyUrl()"
+                        class="min-h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-link" aria-hidden="true"></i> คัดลอกลิงก์ไปวางใน Safari / Chrome
+                    </button>
+                </div>
+
+                <div class="mt-3.5 grid grid-cols-2 gap-2.5">
+                    <button type="button" onclick="window.dismissPwaInstallPrompt()"
+                        class="min-h-11 rounded-xl bg-slate-100 px-3 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-200">
+                        ไว้ทีหลัง
+                    </button>
+                    <button type="button" id="pwa-install-prompt-action-btn" onclick="handlePwaInstallPromptAction()"
+                        class="min-h-11 rounded-xl bg-blue-700 px-3 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-blue-800 shadow-sm">
                         <span id="pwa-install-prompt-action-label">ติดตั้งแอป</span>
                     </button>
                 </div>
+
+                <p class="mt-2.5 text-center text-[10px] leading-4 text-slate-400">
+                    คำแนะนำนี้จะแสดงทุกครั้งที่เข้าใช้ระบบจนกว่าจะติดตั้งแอป (หากลบแอปออกจะแสดงใหม่อัตโนมัติ)
+                </p>
             </section>
         </div>
 
@@ -4120,7 +4318,7 @@
 
     <!-- === [แถบเมนูด้านล่าง (Bottom Navigation Navigation)] === -->
     <nav id="bottom-nav"
-        class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white border-t border-slate-200 py-2.5 px-4 flex justify-between items-center z-40 shadow-[0_-4px_10px_rgba(0,0,0,0.03)] hidden">
+        class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-full md:max-w-md bg-white border-t border-slate-200 py-2.5 px-4 flex justify-between items-center z-40 shadow-[0_-4px_10px_rgba(0,0,0,0.03)] hidden">
         <button onclick="navigateTo('home')" id="nav-home"
             class="flex flex-col items-center gap-1 flex-1 text-blue-600 transition-all">
             <span class="text-lg"><i class="fa-solid fa-house"></i></span>
@@ -13344,7 +13542,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         }
                     }, 900);
                     window.setTimeout(function () {
-                        showPushOptInPromptAfterLogin(false);
+                        showPushOptInPromptAfterLogin(true);
                     }, 1400);
                     return;
                 }
@@ -13352,6 +13550,11 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 // แสดงหน้า login ปกติ
                 showLoginContainer();
                 startLiveTime();
+                window.setTimeout(function () {
+                    if (typeof window.showPwaInstallPromptIfNeeded === 'function') {
+                        window.showPwaInstallPromptIfNeeded();
+                    }
+                }, 450);
 
                 document.addEventListener("click", function (e) {
                     const morePanel = document.getElementById("more-menu-panel");
@@ -13574,6 +13777,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 _unreadInboxCount = 0;
                 _unreadReminderCount = 0;
                 _employeeNotifPrefs = null;
+                _pushOptInDismissedThisVisit = false;
+                if (typeof window.resetPwaInstallPromptState === 'function') {
+                    window.resetPwaInstallPromptState();
+                }
                 if (typeof updateNotificationBellBadge === 'function') updateNotificationBellBadge();
                 updateAppIconBadge(0);
                 isLoggedIn = false;
@@ -13642,6 +13849,11 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                 showToast("🔒 ออกจากระบบเรียบร้อยแล้ว", "success");
                 showLoginContainer();
+                window.setTimeout(function () {
+                    if (typeof window.showPwaInstallPromptIfNeeded === 'function') {
+                        window.showPwaInstallPromptIfNeeded();
+                    }
+                }, 450);
             }
 
             function showModal(id) {
@@ -13946,7 +14158,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 if (button) button.disabled = !subscription && !getPushVapidPublicKey();
             }
 
+            let _pushOptInDismissedThisVisit = false;
+
             function closePushOptInPrompt() {
+                _pushOptInDismissedThisVisit = true;
                 const modal = document.getElementById('push-optin-modal');
                 if (modal) modal.classList.add('hidden');
             }
@@ -14000,7 +14215,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     }
                     setPushSubscriptionIndicator('disabled');
                     if (!getPushVapidPublicKey()) return;
-                    if (!promptWhenNotSubscribed) return;
+                    if (!promptWhenNotSubscribed || _pushOptInDismissedThisVisit) return;
 
                     const modal = document.getElementById('push-optin-modal');
                     const title = document.getElementById('push-optin-title');
@@ -20407,13 +20622,21 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }, 4000);
             }
 
-            // --- ติดตั้งแอปพลิเคชันมือถือ (PWA Simulation) ---
+            // --- ติดตั้งแอปพลิเคชันมือถือ (PWA Guide) ---
             function triggerPwaPrompt() {
-                document.getElementById("pwa-modal").classList.remove("hidden");
+                if (typeof window.openPwaInstallGuide === 'function') {
+                    window.openPwaInstallGuide(true);
+                    return;
+                }
+                const legacyModal = document.getElementById("pwa-modal");
+                if (legacyModal) legacyModal.classList.remove("hidden");
             }
 
             function closePwaModal() {
-                document.getElementById("pwa-modal").classList.add("hidden");
+                const legacyModal = document.getElementById("pwa-modal");
+                if (legacyModal) legacyModal.classList.add("hidden");
+                const guideModal = document.getElementById("pwa-install-prompt");
+                if (guideModal) guideModal.classList.add("hidden");
             }
 
             // ===============================================================

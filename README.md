@@ -25,8 +25,9 @@
 
 ## PWA Mode และ Push Setup
 
-- แสดงคำเชิญติดตั้งหลัง login สำเร็จเฉพาะมือถือ; ปิดได้/ปิดเองใน 12 วินาที และซ่อน 30 วันหลังปิด
-- Android ใช้ native install prompt เมื่อ browser รองรับ; iPhone/iPad แสดงคำแนะนำ Add to Home Screen เนื่องจาก Safari ไม่มี auto-install API
+- แสดงคู่มือติดตั้ง PWA สั้น ๆ 1 หน้า ("เปิดใน Safari/Chrome → เพิ่มลงในหน้าจอโฮม") ทุกครั้งที่พนักงานเข้าใช้ระบบบนมือถือจนกว่าจะติดตั้ง PWA (หากลบแอปออกจะตรวจพบและแสดงใหม่อัตโนมัติ ไม่มี lockout 30/365 วัน) และเมื่อเปิดจากแอปที่ติดตั้งแล้วจะถามเปิดรับแจ้งเตือน (`push-optin-modal`) จนกว่าจะอนุญาตสำเร็จ
+- รองรับมือถือ Responsive เต็มจอ (`viewport-fit=cover`, `safe-area-inset-*`, `max-w-full md:max-w-md` บน `#app` และ `#bottom-nav`)
+- Android ใช้ native install prompt เมื่อ browser รองรับ และตรวจสถานะติดตั้ง/ลบแอปผ่าน `navigator.getInstalledRelatedApps()` ร่วมกับ `related_applications` ใน `manifest.webmanifest`; iPhone/iPad แสดงคำแนะนำ Add to Home Screen ใน Safari เนื่องจากไม่มี auto-install API
 - `/employee.html` และ `/admin.html` เป็น entrypoint แยกโหมด; การยืนยันสิทธิ์ Admin ยังคงตรวจใน frontend และต้องคง backend authorization เป็นหลัก
 - รัน `supabase_rebuild_all.sql` ซ้ำได้เพื่อเพิ่ม/อัปเดต schema; สคริปต์ใช้ migration แบบ idempotent และไม่ reset/truncate ตาราง (มี cleanup เฉพาะแถวพนักงาน `emp_id='admin'` ที่ซ้ำ)
 - Source ของ Supabase Edge Function `push-send` อยู่ใน `supabase/functions/push-send` ภายในโฟลเดอร์นี้; ให้อัปโหลดโฟลเดอร์นี้ขึ้น GitHub ทั้งหมด แล้ว deploy ด้วย `supabase functions deploy push-send --no-verify-jwt --project-ref uldeugqrkabplavusoci`. `supabase/config.toml` ตั้ง `verify_jwt = false` เพราะตัวเรียกจากฐานข้อมูลไม่มี user JWT; ฟังก์ชันยังตรวจ one-time token UUID ที่ฐานข้อมูลสร้างให้แต่ละคิวก่อนส่ง จึงไม่ต้องตั้ง shared secret เพิ่ม

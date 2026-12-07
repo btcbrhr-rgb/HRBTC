@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'hrbtc-pwa-v9';
+const CACHE_VERSION = 'hrbtc-pwa-v10';
 const APP_SHELL = [
   '/',
   '/index.html',
