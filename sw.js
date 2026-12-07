@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'hrbtc-pwa-v11';
+const CACHE_VERSION = 'hrbtc-pwa-v12';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -143,10 +143,12 @@ self.addEventListener('notificationclick', function (event) {
 
 self.addEventListener('fetch', function (event) {
   if (event.request.method !== 'GET') return;
+  if (event.request.cache === 'only-if-cached' && event.request.mode !== 'same-origin') return;
 
   var url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.indexOf('/api/') === 0) return;
+  if (event.request.mode !== 'navigate' && url.pathname === '/' && url.search) return;
 
   if (event.request.mode === 'navigate') {
     event.respondWith(
