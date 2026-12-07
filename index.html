@@ -6746,7 +6746,7 @@
                                         </div>
                                     </div>
 
-                                    <!-- แถบสลับมุมมองตาราง Matrix 4 แท็บ -->
+                                    <!-- แถบสลับมุมมองตาราง Matrix (แท็บรับ/หักประจำ ซ่อนเป็นค่าเริ่มต้น เฉพาะ Administrator เท่านั้น) -->
                                     <div id="matrix-view-mode-bar" class="px-4 py-2 border-b border-slate-100 bg-white flex flex-wrap items-center justify-between gap-2 no-print">
                                         <div id="matrix-view-mode-tabs" class="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1" role="tablist" aria-label="มุมมองตารางรวมรอบเดือน">
                                             <button type="button" role="tab" data-matrix-mode="work" onclick="setMatrixViewMode('work')" aria-selected="true"
@@ -6765,10 +6765,40 @@
                                                 class="matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all flex items-center gap-1.5 text-slate-600 hover:bg-white/70 hover:text-slate-900">
                                                 <i class="fa-solid fa-route text-indigo-600"></i><span>เบี้ยเที่ยว (บาท)</span>
                                             </button>
+                                            <button type="button" id="btn-matrix-mode-recurring" role="tab" data-matrix-mode="recurring" onclick="setMatrixViewMode('recurring')" aria-selected="false"
+                                                class="hidden matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all items-center gap-1.5 text-rose-700 hover:bg-white/70 hover:text-rose-900">
+                                                <i class="fa-solid fa-lock text-rose-500 text-[10px]"></i><span>รับ / หักประจำ</span>
+                                            </button>
                                         </div>
-                                        <span id="matrix-view-mode-hint" class="text-[11px] text-slate-500 font-medium">
-                                            <i class="fa-solid fa-circle-info text-brand-teal mr-1"></i>คลิกช่องวันทำงานเพื่อเปิดแก้ไขสถานะและเวลาแบบเต็ม
-                                        </span>
+                                        <div class="flex flex-wrap items-center gap-2 ml-auto">
+                                            <div id="matrix-recurring-actions" class="hidden flex-wrap items-center gap-1.5">
+                                                <div class="inline-flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200/80 text-[10px]" title="รูปแบบการบันทึกเมื่อแก้ไขตัวเลขในช่อง">
+                                                    <button type="button" data-rec-save-mode="recurring" onclick="setMatrixRecurringSaveMode('recurring')"
+                                                        class="px-2 py-1 rounded-md bg-white text-teal-700 font-bold shadow-2xs transition-all">
+                                                        ยกยอดอัตโนมัติ
+                                                    </button>
+                                                    <button type="button" data-rec-save-mode="once" onclick="setMatrixRecurringSaveMode('once')"
+                                                        class="px-2 py-1 rounded-md text-slate-500 hover:text-slate-700 font-semibold transition-all">
+                                                        เฉพาะรอบนี้
+                                                    </button>
+                                                </div>
+                                                <button type="button" onclick="openRecurringItemsManagerModal()"
+                                                    class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold inline-flex items-center gap-1 transition-colors">
+                                                    <i class="fa-solid fa-sliders text-[10px]"></i><span>จัดการหัวข้อ (เพิ่ม/ลบ)</span>
+                                                </button>
+                                                <button type="button" onclick="refreshMatrixRecurringData()" title="โหลดข้อมูลรับ/หักประจำใหม่"
+                                                    class="px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors">
+                                                    <i class="fa-solid fa-rotate text-[10px]"></i>
+                                                </button>
+                                                <button type="button" onclick="lockMatrixRecurringAccess()" title="ล็อกหน้าจอรับ/หักประจำ (ล้าง PIN ออกจากหน่วยความจำ)"
+                                                    class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors">
+                                                    <i class="fa-solid fa-lock text-[10px]"></i><span>ล็อก</span>
+                                                </button>
+                                            </div>
+                                            <span id="matrix-view-mode-hint" class="text-[11px] text-slate-500 font-medium">
+                                                <i class="fa-solid fa-circle-info text-brand-teal mr-1"></i>คลิกช่องวันทำงานเพื่อเปิดแก้ไขสถานะและเวลาแบบเต็ม
+                                            </span>
+                                        </div>
                                     </div>
 
                                     <!-- Matrix Legend Bar (filled by renderSummaryMatrix) -->
@@ -7373,6 +7403,91 @@
         <div>
             <p class="text-sm font-extrabold">ปรับข้อมูลสถิติขึ้นระบบสำเร็จ</p>
             <p class="text-xs text-slate-400 font-semibold">อัปเดตข้อมูลและลิงก์ฐานข้อมูลออนไลน์เรียบร้อย</p>
+        </div>
+    </div>
+
+    <!-- Dialog: ยืนยัน PIN สำหรับแท็บรับ/หักประจำ (Administrator เท่านั้น) -->
+    <dialog id="matrix-recurring-pin-dialog" class="w-[min(92vw,24rem)] rounded-2xl p-0 shadow-2xl backdrop:bg-slate-900/50 no-print">
+        <form method="dialog" class="space-y-4 p-5">
+            <div>
+                <h3 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                    <i class="fa-solid fa-shield-halved text-rose-600"></i>
+                    <span>ยืนยันตัวตน Administrator</span>
+                </h3>
+                <p class="mt-1 text-xs text-slate-500">กรอก PIN ของบัญชี Administrator เพื่อเข้าถึงและแก้ไขรายการรับ/หักประจำของพนักงาน</p>
+            </div>
+            <div>
+                <label for="matrix-recurring-admin-pin" class="block text-xs font-semibold text-slate-700 mb-1">รหัส PIN</label>
+                <input id="matrix-recurring-admin-pin" type="password" inputmode="numeric" autocomplete="current-password" required
+                    class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-brand-teal">
+            </div>
+            <div class="flex justify-end gap-2">
+                <button type="submit" value="cancel" formnovalidate class="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">ยกเลิก</button>
+                <button type="submit" value="verify" class="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-semibold text-white hover:bg-brand-navy">ยืนยัน PIN</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- Modal: จัดการหัวข้อเงินเพิ่ม / เงินหักประจำ (เพิ่ม-ลบรายการ) -->
+    <div id="modal-recurring-items-manager" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs hidden flex items-center justify-center p-4 z-50 no-print" onclick="if(event.target === this) closeRecurringItemsManagerModal()">
+        <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden border border-slate-200 max-h-[88vh] flex flex-col">
+            <div class="bg-slate-900 text-white px-5 py-4 flex justify-between items-center shrink-0">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center text-sm"><i class="fa-solid fa-sliders"></i></span>
+                    <div>
+                        <h3 class="font-bold text-sm">จัดการหัวข้อเงินเพิ่ม / เงินหักประจำ</h3>
+                        <p class="text-[11px] text-slate-300">เพิ่มหรือลบรายการคอลัมน์ในแท็บรับ/หักประจำได้ตามต้องการ</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeRecurringItemsManagerModal()" class="w-8 h-8 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white flex items-center justify-center transition-colors">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="p-4 sm:p-5 overflow-y-auto flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50">
+                <!-- เงินเพิ่ม -->
+                <div class="bg-white rounded-2xl border border-emerald-200/80 p-3.5 flex flex-col space-y-3">
+                    <div class="flex items-center justify-between border-b border-emerald-100 pb-2">
+                        <h4 class="text-xs font-extrabold text-emerald-800 flex items-center gap-1.5">
+                            <i class="fa-solid fa-circle-plus text-emerald-600"></i> หัวข้อเงินเพิ่ม (+)
+                        </h4>
+                        <span id="rec-mgr-add-count" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">0 รายการ</span>
+                    </div>
+                    <div class="flex gap-1.5">
+                        <input id="rec-mgr-add-input" type="text" maxlength="60" placeholder="เช่น ค่าโทรศัพท์, เบี้ยขยัน..."
+                            onkeydown="if(event.key === 'Enter'){ event.preventDefault(); submitAddRecurringItem('addition'); }"
+                            class="flex-1 min-w-0 rounded-xl border border-slate-200 px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-emerald-500">
+                        <button type="button" onclick="submitAddRecurringItem('addition')"
+                            class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0 transition-colors">
+                            + เพิ่ม
+                        </button>
+                    </div>
+                    <div id="rec-mgr-add-list" class="space-y-1.5 max-h-[260px] overflow-y-auto dash-scroll-y pr-1 text-xs"></div>
+                </div>
+
+                <!-- เงินหัก -->
+                <div class="bg-white rounded-2xl border border-rose-200/80 p-3.5 flex flex-col space-y-3">
+                    <div class="flex items-center justify-between border-b border-rose-100 pb-2">
+                        <h4 class="text-xs font-extrabold text-rose-800 flex items-center gap-1.5">
+                            <i class="fa-solid fa-circle-minus text-rose-600"></i> หัวข้อเงินหัก (-)
+                        </h4>
+                        <span id="rec-mgr-ded-count" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">0 รายการ</span>
+                    </div>
+                    <div class="flex gap-1.5">
+                        <input id="rec-mgr-ded-input" type="text" maxlength="60" placeholder="เช่น ค่าชุดยูนิฟอร์ม, ค่าอุปกรณ์..."
+                            onkeydown="if(event.key === 'Enter'){ event.preventDefault(); submitAddRecurringItem('deduction'); }"
+                            class="flex-1 min-w-0 rounded-xl border border-slate-200 px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-rose-500">
+                        <button type="button" onclick="submitAddRecurringItem('deduction')"
+                            class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shrink-0 transition-colors">
+                            + เพิ่ม
+                        </button>
+                    </div>
+                    <div id="rec-mgr-ded-list" class="space-y-1.5 max-h-[260px] overflow-y-auto dash-scroll-y pr-1 text-xs"></div>
+                </div>
+            </div>
+            <div class="px-5 py-3 bg-white border-t border-slate-100 flex items-center justify-between gap-2 shrink-0 text-[11px] text-slate-400">
+                <span><i class="fa-solid fa-circle-info text-brand-teal mr-1"></i>การลบหัวข้อจะซ่อนคอลัมน์ออกจากการบันทึกในปัจจุบัน (ข้อมูลเก่าไม่สูญหาย)</span>
+                <button type="button" onclick="closeRecurringItemsManagerModal()" class="px-4 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs shrink-0">ปิด</button>
+            </div>
         </div>
     </div>
                     </div>
@@ -13934,6 +14049,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 _dataSectionKeys.forEach(section => { delete _sectionErrors[section]; });
                 Object.keys(_sectionReady).forEach(section => { _sectionReady[section] = false; });
                 adminWarningAccessPin = '';
+                if (typeof lockMatrixRecurringAccess === 'function') lockMatrixRecurringAccess(true);
                 adminLeaveWarningRecords = [];
                 leaveWarningTotal = 0;
                 const warningKpi = document.getElementById('leave-summary-kpi-warnings');
@@ -20897,6 +21013,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                 // 🔒 ซ่อนเมนูที่ไม่มีสิทธิ์ตาม Role ทันที (รองรับ Administrator, Admin, Manager, Custom Admin)
                 filterAdminMenusByPermission(role);
+                if (typeof syncMatrixRecurringTabVisibility === 'function') syncMatrixRecurringTabVisibility();
 
                 // ปิด Drawer บนมือถือไว้ก่อนเป็นค่าเริ่มต้น
                 toggleAdminMobileSidebar(false);
@@ -39933,10 +40050,122 @@ ${slip.textSample}
             return response;
         }
 
-        // สถานะมุมมองตาราง Matrix ('work' | 'ot' | 'food' | 'trip') และการแก้ไขตรงในช่อง
+        // สถานะมุมมองตาราง Matrix ('work' | 'ot' | 'food' | 'trip' | 'recurring') และการแก้ไขตรงในช่อง
         let matrixViewMode = 'work';
         let _matrixInlineNeedsRerender = false;
         const _matrixInlineSavingKeys = new Set();
+
+        // 🔒 สถานะแท็บรับ/หักประจำ (เฉพาะ Administrator + ยืนยัน PIN ในหน่วยความจำเท่านั้น)
+        let adminRecurringAccessPin = '';
+        let _matrixRecurringCache = {};
+        let _matrixRecurringSaveMode = 'recurring';
+        const _matrixRecurringSavingKeys = new Set();
+
+        function isStrictFullAdmin() {
+            const emp = (typeof employeeData === 'object' && employeeData) ? employeeData : {};
+            const role = String(emp['สิทธิ์การใช้งาน'] || emp.role || '').trim().toLowerCase();
+            return role === 'administrator' || role === 'admin';
+        }
+
+        function syncMatrixRecurringTabVisibility() {
+            const allowed = isStrictFullAdmin();
+            const btn = document.getElementById('btn-matrix-mode-recurring');
+            if (btn) {
+                btn.classList.toggle('hidden', !allowed);
+                btn.classList.toggle('flex', allowed);
+            }
+            const actionsEl = document.getElementById('matrix-recurring-actions');
+            if (actionsEl) {
+                const showActions = allowed && matrixViewMode === 'recurring';
+                actionsEl.classList.toggle('hidden', !showActions);
+                actionsEl.classList.toggle('flex', showActions);
+            }
+            if (!allowed && matrixViewMode === 'recurring') {
+                matrixViewMode = 'work';
+            }
+        }
+
+        function lockMatrixRecurringAccess(silent = false) {
+            adminRecurringAccessPin = '';
+            _matrixRecurringCache = {};
+            const actionsEl = document.getElementById('matrix-recurring-actions');
+            if (actionsEl) {
+                actionsEl.classList.add('hidden');
+                actionsEl.classList.remove('flex');
+            }
+            if (typeof closeRecurringItemsManagerModal === 'function') closeRecurringItemsManagerModal();
+            if (!silent && matrixViewMode === 'recurring') {
+                setMatrixViewMode('work');
+                if (typeof showToast === 'function') showToast('🔒 ล็อกข้อมูลรับ/หักประจำเรียบร้อยแล้ว', 'info');
+            }
+        }
+
+        function setMatrixRecurringSaveMode(mode) {
+            _matrixRecurringSaveMode = mode === 'once' ? 'once' : 'recurring';
+            document.querySelectorAll('#matrix-recurring-actions button[data-rec-save-mode]').forEach(btn => {
+                const active = btn.dataset.recSaveMode === _matrixRecurringSaveMode;
+                btn.className = active
+                    ? (_matrixRecurringSaveMode === 'once'
+                        ? 'px-2 py-1 rounded-md bg-white text-amber-700 font-bold shadow-2xs transition-all'
+                        : 'px-2 py-1 rounded-md bg-white text-teal-700 font-bold shadow-2xs transition-all')
+                    : 'px-2 py-1 rounded-md text-slate-500 hover:text-slate-700 font-semibold transition-all';
+            });
+        }
+
+        function requestMatrixRecurringPin() {
+            const dialog = document.getElementById('matrix-recurring-pin-dialog');
+            const pinInput = document.getElementById('matrix-recurring-admin-pin');
+            if (!dialog || !pinInput) return Promise.resolve('');
+            pinInput.value = '';
+            return new Promise(resolve => {
+                dialog.addEventListener('close', () => {
+                    resolve(dialog.returnValue === 'verify' ? pinInput.value.trim() : '');
+                }, { once: true });
+                dialog.showModal();
+                pinInput.focus();
+            });
+        }
+
+        async function postMatrixRecurringAdminAction(action, fields = {}) {
+            if (!isStrictFullAdmin()) {
+                throw new Error('ฟีเจอร์นี้เปิดให้เฉพาะบัญชี Administrator เท่านั้น');
+            }
+            if (!currentEmployeeId || !SERVER_API_URL) {
+                throw new Error('ไม่พบข้อมูลผู้ใช้งานหรือ API กรุณาเข้าสู่ระบบใหม่');
+            }
+            if (!adminRecurringAccessPin) {
+                adminRecurringAccessPin = await requestMatrixRecurringPin();
+                if (!adminRecurringAccessPin) return null;
+            }
+            const result = await fetchWithTimeout(SERVER_API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    action,
+                    adminId: currentEmployeeId,
+                    adminPin: adminRecurringAccessPin,
+                    ...fields
+                }),
+                timeout: 60000,
+                preferConfiguredProxy: true
+            });
+            if (result && ['INVALID_ADMIN_PIN', 'PIN_LOCKED', 'UNAUTHORIZED'].includes(result.code)) {
+                adminRecurringAccessPin = '';
+            }
+            if (!result || result.status !== 'success') {
+                const err = new Error((result && result.message) || 'ดำเนินการรายการรับ/หักประจำไม่สำเร็จ');
+                err.code = result && result.code;
+                throw err;
+            }
+            return result;
+        }
+
+        function refreshMatrixRecurringData() {
+            const cycleEl = document.getElementById('billingMonth');
+            const cycleMonth = cycleEl ? cycleEl.value : '';
+            if (cycleMonth) delete _matrixRecurringCache[cycleMonth];
+            if (typeof renderSummaryMatrix === 'function') renderSummaryMatrix();
+        }
 
         const MATRIX_VIEW_CONFIG = {
             work: {
@@ -39976,19 +40205,41 @@ ${slip.textSample}
                 summaryLabel: 'ค่าเที่ยว',
                 pillActiveCls: 'bg-indigo-50 text-indigo-700 border-indigo-200 font-extrabold shadow-2xs',
                 hint: 'คลิกช่องเพื่อแก้เบี้ยเที่ยวรายวันตรงนี้ (Enter/คลิกออก = บันทึกทันที • วันว่าง/ขาดล็อกไว้)'
+            },
+            recurring: {
+                label: 'รับ / หักประจำ',
+                field: 'recurring',
+                hint: 'เฉพาะ Administrator · คลิกช่องเพื่อแก้ไขยอด (Enter/คลิกออก = บันทึก · ↻ ยกยอดอัตโนมัติมาจากรอบก่อน)'
             }
         };
 
         function setMatrixViewMode(mode) {
+            if (mode === 'recurring' && !isStrictFullAdmin()) {
+                if (typeof showToast === 'function') showToast('⚠️ แท็บรับ/หักประจำเปิดให้เฉพาะ Administrator เท่านั้น', 'warning');
+                mode = 'work';
+            }
             if (!MATRIX_VIEW_CONFIG[mode]) mode = 'work';
             matrixViewMode = mode;
+            syncMatrixRecurringTabVisibility();
 
             document.querySelectorAll('#matrix-view-mode-tabs button[data-matrix-mode]').forEach(btn => {
-                const isActive = btn.dataset.matrixMode === mode;
+                const btnMode = btn.dataset.matrixMode;
+                if (btnMode === 'recurring' && !isStrictFullAdmin()) {
+                    btn.className = 'hidden matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all items-center gap-1.5 text-rose-700 hover:bg-white/70 hover:text-rose-900';
+                    btn.setAttribute('aria-selected', 'false');
+                    return;
+                }
+                const isActive = btnMode === mode;
                 btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
-                btn.className = isActive
-                    ? 'matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 bg-brand-deep text-white shadow-sm'
-                    : 'matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all flex items-center gap-1.5 text-slate-600 hover:bg-white/70 hover:text-slate-900';
+                if (isActive) {
+                    btn.className = btnMode === 'recurring'
+                        ? 'matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 bg-rose-700 text-white shadow-sm'
+                        : 'matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 bg-brand-deep text-white shadow-sm';
+                } else {
+                    btn.className = btnMode === 'recurring'
+                        ? 'matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all flex items-center gap-1.5 text-rose-700 hover:bg-white/70 hover:text-rose-900'
+                        : 'matrix-view-tab px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all flex items-center gap-1.5 text-slate-600 hover:bg-white/70 hover:text-slate-900';
+                }
             });
 
             const hintEl = document.getElementById('matrix-view-mode-hint');
@@ -40797,10 +41048,478 @@ ${slip.textSample}
             `;
         }
 
+        async function ensureMatrixRecurringLoaded(cycleMonth) {
+            if (!isStrictFullAdmin()) return null;
+            if (!cycleMonth) return null;
+            if (_matrixRecurringCache[cycleMonth]) return _matrixRecurringCache[cycleMonth];
+
+            const res = await postMatrixRecurringAdminAction('getPayrollRecurringData', { cycleMonth });
+            if (!res) return null; // ผู้ใช้กดยกเลิกการกรอก PIN
+            const items = Array.isArray(res.data && res.data.items) ? res.data.items : [];
+            const entries = Array.isArray(res.data && res.data.entries) ? res.data.entries : [];
+            const entryMap = new Map();
+            entries.forEach(ent => {
+                if (!ent || !ent.empId || !ent.itemKey) return;
+                entryMap.set(`${String(ent.empId).trim().toUpperCase()}::${ent.itemKey}`, ent);
+            });
+            _matrixRecurringCache[cycleMonth] = { cycleMonth, items, entryMap };
+            return _matrixRecurringCache[cycleMonth];
+        }
+
+        function _renderRecurringMatrixTable(cycleMonth, dates, recData) {
+            const matrixWrapEl = document.getElementById('matrix-table-wrap');
+            const prevScrollLeft = matrixWrapEl ? matrixWrapEl.scrollLeft : 0;
+            const prevScrollTop = matrixWrapEl ? matrixWrapEl.scrollTop : 0;
+            const contEl = document.getElementById('admin-matrix-table-container');
+            if (!contEl) return;
+
+            const addItems = recData.items.filter(it => it.item_type === 'addition');
+            const dedItems = recData.items.filter(it => it.item_type === 'deduction');
+
+            const legendHtml = `
+                <span class="font-bold text-rose-800 uppercase tracking-wider flex items-center gap-1.5"><i class="fa-solid fa-lock text-rose-500"></i> เฉพาะ Administrator:</span>
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">เงินเพิ่ม (${addItems.length} หัวข้อ)</span>
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold">เงินหัก (${dedItems.length} หัวข้อ)</span>
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 font-semibold">↻ ยกยอดอัตโนมัติมาจากรอบก่อน</span>
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-semibold">เฉพาะรอบ = ไม่ยกยอดไปรอบหน้า</span>
+                <span class="text-slate-500 font-medium">คลิกตัวเลขในช่องเพื่อแก้ไข (Enter/คลิกออก = บันทึกทันที)</span>
+            `;
+            document.querySelectorAll('.matrix-legend-bar').forEach(el => { el.innerHTML = legendHtml; });
+
+            contEl.innerHTML = `
+                <table id="matrixMainTable" class="min-w-full text-xs border-separate border-spacing-0">
+                    <thead class="sticky top-0 z-40">
+                        <tr id="matrixGroupRow"></tr>
+                        <tr id="matrixHeaderRow"></tr>
+                    </thead>
+                    <tbody id="matrixTableBody" class="font-medium"></tbody>
+                    <tfoot id="matrixTableFoot" class="sticky bottom-0 z-30"></tfoot>
+                </table>`;
+
+            const groupRow = document.getElementById('matrixGroupRow');
+            const headerRow = document.getElementById('matrixHeaderRow');
+            const tableBody = document.getElementById('matrixTableBody');
+            const tableFoot = document.getElementById('matrixTableFoot');
+
+            const stickyBg = 'bg-slate-100 text-slate-600 border-slate-200';
+            let groupHtml = `
+                <th rowspan="2" class="px-1 py-2 text-center font-bold uppercase tracking-wide sticky left-0 z-50 border-r border-b ${stickyBg} text-[9px]" style="width:28px;min-width:28px;max-width:28px;">#</th>
+                <th rowspan="2" class="px-2 py-2 text-left font-bold uppercase tracking-wide sticky z-50 border-r border-b ${stickyBg} text-[9px]" style="width:180px;min-width:180px;max-width:180px;left:28px;">ชื่อ - นามสกุล</th>
+                <th rowspan="2" class="px-2 py-2 text-left font-bold uppercase tracking-wide sticky z-50 border-r border-b ${stickyBg} text-[9px] sticky-col-shadow" style="width:80px;min-width:80px;max-width:80px;left:208px;">โครงการ</th>
+                <th colspan="${addItems.length + 1}" class="py-2 px-2 text-center font-bold uppercase tracking-wide border-r border-b border-l-2 border-l-slate-400 bg-emerald-50 text-emerald-800 text-[10px]">
+                    <i class="fa-solid fa-circle-plus mr-1"></i> เงินเพิ่มประจำ (บาท)
+                </th>
+                <th colspan="${dedItems.length + 1}" class="py-2 px-2 text-center font-bold uppercase tracking-wide border-r border-b border-l-2 border-l-slate-400 bg-rose-50 text-rose-800 text-[10px]">
+                    <i class="fa-solid fa-circle-minus mr-1"></i> เงินหักประจำ (บาท)
+                </th>
+                <th colspan="2" class="py-2 px-2 text-center font-bold uppercase tracking-wide border-r border-b border-l-2 border-l-slate-400 bg-indigo-50 text-indigo-800 text-[10px]">
+                    สรุปเปรียบเทียบ (บาท)
+                </th>
+            `;
+            groupRow.innerHTML = groupHtml;
+
+            let subHtml = '';
+            addItems.forEach((it, idx) => {
+                subHtml += `<th class="py-1.5 px-2 min-w-[92px] text-right font-bold text-[10px] border-r border-b border-slate-200 bg-emerald-50/70 text-emerald-900 ${idx === 0 ? 'border-l-2 border-l-slate-400' : ''}" title="${escapeHtml(it.label)}">${escapeHtml(it.label)}</th>`;
+            });
+            subHtml += `<th class="py-1.5 px-2 min-w-[92px] text-right font-extrabold text-[10px] border-r border-b border-slate-200 bg-emerald-100 text-emerald-950 ${addItems.length === 0 ? 'border-l-2 border-l-slate-400' : ''}">รวมเงินเพิ่ม</th>`;
+
+            dedItems.forEach((it, idx) => {
+                subHtml += `<th class="py-1.5 px-2 min-w-[96px] text-right font-bold text-[10px] border-r border-b border-slate-200 bg-rose-50/70 text-rose-900 ${idx === 0 ? 'border-l-2 border-l-slate-400' : ''}" title="${escapeHtml(it.label)}">${escapeHtml(it.label)}</th>`;
+            });
+            subHtml += `<th class="py-1.5 px-2 min-w-[92px] text-right font-extrabold text-[10px] border-r border-b border-slate-200 bg-rose-100 text-rose-950 ${dedItems.length === 0 ? 'border-l-2 border-l-slate-400' : ''}">รวมเงินหัก</th>`;
+
+            subHtml += `
+                <th title="ยอดเบิกเงินสำรองที่อนุมัติแล้วในรอบบัญชีนี้" class="py-1.5 px-2 min-w-[82px] text-right font-bold text-[10px] border-r border-b border-l-2 border-l-slate-400 border-slate-200 bg-indigo-50/70 text-slate-700">เบิกสำรอง*</th>
+                <th title="รวมเงินเพิ่ม ลบ รวมเงินหักประจำ (ไม่รวมฐานเงินเดือน)" class="py-1.5 px-2 min-w-[98px] text-right font-extrabold text-[10px] border-r border-b border-slate-200 bg-indigo-100 text-indigo-950">สุทธิ (เพิ่ม−หัก)</th>
+            `;
+            headerRow.innerHTML = subHtml;
+
+            const matrixSearchEl = document.getElementById('matrixEmpSearch');
+            const matrixSearchTerm = (matrixSearchEl ? matrixSearchEl.value : '').trim().toLowerCase();
+            const filteredEmps = employees
+                .filter(emp => {
+                    const matchProject = activeProject === 'all' || isEmpWorkedInProject(emp.id, activeProject, dates);
+                    const matchSearch = !matrixSearchTerm
+                        || emp.name.toLowerCase().includes(matrixSearchTerm)
+                        || String(emp.id).toLowerCase().includes(matrixSearchTerm);
+                    return matchProject && matchSearch;
+                })
+                .sort((a, b) => String(a.id).localeCompare(String(b.id), 'en', { numeric: true }));
+
+            const totalCols = 3 + addItems.length + 1 + dedItems.length + 1 + 2;
+            if (filteredEmps.length === 0) {
+                tableBody.innerHTML = `<tr><td colspan="${totalCols}" class="px-4 py-10 text-center text-slate-400 font-bold text-xs">ไม่มีข้อมูลพนักงานที่ตรงกับตัวกรอง/การค้นหาในรอบบัญชีปัจจุบัน</td></tr>`;
+                tableFoot.innerHTML = '';
+                return;
+            }
+
+            const itemTotals = {};
+            addItems.concat(dedItems).forEach(it => { itemTotals[it.item_key] = 0; });
+            let grandAddSum = 0;
+            let grandDedSum = 0;
+            let grandAdvanceSum = 0;
+            let grandNetSum = 0;
+
+            const formatAmt = n => {
+                const v = Math.round((Number(n) || 0) * 100) / 100;
+                if (v === 0) return '-';
+                return Number.isInteger(v) ? v.toLocaleString('th-TH') : v.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            };
+
+            const renderCell = (emp, it, isFirstGroupCol, tone) => {
+                const empUpper = String(emp.id || '').trim().toUpperCase();
+                const ent = recData.entryMap.get(`${empUpper}::${it.item_key}`) || null;
+                const val = ent ? (Number(ent.amount) || 0) : 0;
+                const isCarried = Boolean(ent && ent.isCarried);
+                const isOnce = Boolean(ent && ent.isRecurring === false && !isCarried && val > 0);
+                itemTotals[it.item_key] += val;
+
+                const borderL = isFirstGroupCol ? 'border-l-2 border-l-slate-400' : '';
+                const pillCls = val > 0
+                    ? (tone === 'addition'
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200 font-bold'
+                        : 'bg-rose-50 text-rose-800 border-rose-200 font-bold')
+                    : 'bg-white/75 text-slate-300 border-dashed border-slate-200 hover:border-brand-teal hover:text-brand-teal';
+                const badgeTag = isCarried
+                    ? `<span class="text-[8px] font-extrabold text-sky-600 ml-0.5" title="ยกยอดอัตโนมัติจากรอบ ${escapeHtml(ent.sourceCycle || '')}">↻</span>`
+                    : (isOnce ? `<span class="text-[8px] font-bold text-amber-600 ml-0.5" title="บันทึกเฉพาะรอบนี้">•</span>` : '');
+                const titleTip = isCarried
+                    ? `ยกยอดอัตโนมัติจากรอบ ${ent.sourceCycle || '-'} · คลิกเพื่อแก้ในรอบ ${cycleMonth}`
+                    : `คลิกเพื่อแก้ไข ${it.label} (${emp.name})`;
+
+                return `
+                    <td class="px-1.5 py-1 text-right border-r border-b border-slate-200 ${borderL}">
+                        <button type="button"
+                            onclick="startMatrixRecurringInlineEdit(this)"
+                            data-rec-emp="${escapeHtml(emp.id)}"
+                            data-rec-emp-name="${escapeHtml(emp.name)}"
+                            data-rec-key="${escapeHtml(it.item_key)}"
+                            data-rec-label="${escapeHtml(it.label)}"
+                            data-rec-cycle="${escapeHtml(cycleMonth)}"
+                            data-rec-val="${val}"
+                            data-rec-carried="${isCarried ? '1' : '0'}"
+                            title="${escapeHtml(titleTip)}"
+                            class="w-full min-h-7 px-1.5 py-0.5 rounded border text-right text-[10.5px] font-mono tabular-nums inline-flex items-center justify-end gap-0.5 transition-all hover:shadow-xs ${pillCls}">
+                            <span>${formatAmt(val)}</span>${badgeTag}
+                        </button>
+                    </td>`;
+            };
+
+            const bodyRowsHtml = filteredEmps.map((emp, empIdx) => {
+                const latestProject = getLatestProjectForEmp(emp.id, dates);
+                const zebra = empIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50';
+                const empUpper = String(emp.id || '').trim().toUpperCase();
+
+                let rowAdd = 0;
+                let rowDed = 0;
+                const addCells = addItems.map((it, i) => {
+                    const ent = recData.entryMap.get(`${empUpper}::${it.item_key}`);
+                    rowAdd += ent ? (Number(ent.amount) || 0) : 0;
+                    return renderCell(emp, it, i === 0, 'addition');
+                }).join('');
+                const dedCells = dedItems.map((it, i) => {
+                    const ent = recData.entryMap.get(`${empUpper}::${it.item_key}`);
+                    rowDed += ent ? (Number(ent.amount) || 0) : 0;
+                    return renderCell(emp, it, i === 0, 'deduction');
+                }).join('');
+
+                const advVal = typeof getAdvanceAmountForEmpInCycle === 'function' ? getAdvanceAmountForEmpInCycle(emp.id, cycleMonth) : 0;
+                const netAdj = rowAdd - rowDed;
+                grandAddSum += rowAdd;
+                grandDedSum += rowDed;
+                grandAdvanceSum += advVal;
+                grandNetSum += netAdj;
+
+                const netCls = netAdj > 0 ? 'text-emerald-700 bg-emerald-50/70' : (netAdj < 0 ? 'text-rose-700 bg-rose-50/70' : 'text-slate-400 bg-slate-50/40');
+
+                return `
+                    <tr class="hover:bg-brand-sky/15 transition-colors ${zebra}">
+                        <td class="py-1.5 px-1 font-mono text-[9px] font-semibold text-slate-400 sticky left-0 z-20 border-r border-b border-slate-200 text-center ${zebra}" style="width:28px;min-width:28px;max-width:28px;">${empIdx + 1}</td>
+                        <td class="px-2 py-1.5 whitespace-nowrap sticky left-[28px] z-20 border-r border-b border-slate-200 ${zebra}" style="width:180px;min-width:180px;max-width:180px;">
+                            <div class="flex items-center space-x-1.5">
+                                ${emp.avatar ? `<img src="${escapeHtml(emp.avatar)}" alt="" class="w-6 h-6 rounded-full object-cover border border-slate-100" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">` : ''}
+                                <div class="flex items-center justify-center w-6 h-6 rounded-full bg-slate-200 text-slate-600 text-[10px]" ${emp.avatar ? 'style="display:none;"' : ''}><i class="fa-solid fa-user text-[9px]"></i></div>
+                                <div class="leading-tight min-w-0">
+                                    <p class="font-bold text-slate-800 text-[11px] truncate" title="${escapeHtml(emp.name)}">${escapeHtml(emp.name)}</p>
+                                    <p class="text-[9px] text-slate-400 font-medium">${escapeHtml(emp.id)}</p>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="px-1.5 py-1.5 whitespace-nowrap sticky left-[208px] z-20 border-r border-b border-slate-200 sticky-col-shadow ${zebra}" style="width:80px;min-width:80px;max-width:80px;">
+                            <span class="block truncate text-[10px] font-semibold text-slate-600" title="${escapeHtml(latestProject)}">${escapeHtml(latestProject)}</span>
+                        </td>
+                        ${addCells}
+                        <td class="px-2 py-1.5 text-right font-extrabold font-mono tabular-nums text-[10.5px] text-emerald-800 bg-emerald-100/60 border-r border-b border-slate-200 ${addItems.length === 0 ? 'border-l-2 border-l-slate-400' : ''}">${formatAmt(rowAdd)}</td>
+                        ${dedCells}
+                        <td class="px-2 py-1.5 text-right font-extrabold font-mono tabular-nums text-[10.5px] text-rose-800 bg-rose-100/60 border-r border-b border-slate-200 ${dedItems.length === 0 ? 'border-l-2 border-l-slate-400' : ''}">${formatAmt(rowDed)}</td>
+                        <td class="px-2 py-1.5 text-right font-semibold font-mono tabular-nums text-[10.5px] text-slate-600 bg-indigo-50/40 border-r border-b border-l-2 border-l-slate-400 border-slate-200">${formatAmt(advVal)}</td>
+                        <td class="px-2 py-1.5 text-right font-extrabold font-mono tabular-nums text-[10.5px] border-r border-b border-slate-200 ${netCls}">${netAdj > 0 ? '+' : ''}${formatAmt(netAdj)}</td>
+                    </tr>`;
+            });
+            tableBody.innerHTML = bodyRowsHtml.join('');
+
+            const footAddCells = addItems.map((it, i) => `<td class="py-2 px-2 text-right font-mono font-bold text-emerald-900 bg-emerald-50/70 border-t-2 border-r border-b border-slate-300 text-[10px] ${i === 0 ? 'border-l-2 border-l-slate-400' : ''}">${formatAmt(itemTotals[it.item_key])}</td>`).join('');
+            const footDedCells = dedItems.map((it, i) => `<td class="py-2 px-2 text-right font-mono font-bold text-rose-900 bg-rose-50/70 border-t-2 border-r border-b border-slate-300 text-[10px] ${i === 0 ? 'border-l-2 border-l-slate-400' : ''}">${formatAmt(itemTotals[it.item_key])}</td>`).join('');
+            tableFoot.innerHTML = `
+                <tr>
+                    <td colspan="3" class="py-2 px-2 text-right font-bold sticky left-0 z-20 bg-slate-100 border-t-2 border-r border-b border-slate-300 text-[10px]">รวมรับ / หักประจำ (${filteredEmps.length} คน):</td>
+                    ${footAddCells}
+                    <td class="py-2 px-2 text-right font-mono font-extrabold text-emerald-950 bg-emerald-100 border-t-2 border-r border-b border-slate-300 text-[10.5px] ${addItems.length === 0 ? 'border-l-2 border-l-slate-400' : ''}">${formatAmt(grandAddSum)}</td>
+                    ${footDedCells}
+                    <td class="py-2 px-2 text-right font-mono font-extrabold text-rose-950 bg-rose-100 border-t-2 border-r border-b border-slate-300 text-[10.5px] ${dedItems.length === 0 ? 'border-l-2 border-l-slate-400' : ''}">${formatAmt(grandDedSum)}</td>
+                    <td class="py-2 px-2 text-right font-mono font-bold text-slate-700 bg-indigo-50 border-t-2 border-r border-b border-l-2 border-l-slate-400 border-slate-300 text-[10px]">${formatAmt(grandAdvanceSum)}</td>
+                    <td class="py-2 px-2 text-right font-mono font-extrabold ${grandNetSum >= 0 ? 'text-emerald-800' : 'text-rose-800'} bg-indigo-100 border-t-2 border-r border-b border-slate-300 text-[10.5px]">${grandNetSum > 0 ? '+' : ''}${formatAmt(grandNetSum)}</td>
+                </tr>`;
+
+            if (matrixWrapEl) {
+                matrixWrapEl.scrollLeft = prevScrollLeft;
+                matrixWrapEl.scrollTop = prevScrollTop;
+            }
+            document.querySelectorAll('#sum-total-employees').forEach(el => { el.innerText = `${filteredEmps.length}`; });
+        }
+
+        async function renderRecurringMatrixView(currentCycleMonth, dates) {
+            const contEl = document.getElementById('admin-matrix-table-container');
+            if (!isStrictFullAdmin()) {
+                setMatrixViewMode('work');
+                return;
+            }
+            if (contEl && !_matrixRecurringCache[currentCycleMonth]) {
+                contEl.innerHTML = '<div class="py-14 text-center text-slate-500 text-xs font-semibold"><i class="fa-solid fa-shield-halved text-rose-500 mr-1.5"></i>กำลังยืนยันสิทธิ์และโหลดรายการรับ/หักประจำ…</div>';
+            }
+            try {
+                const recData = await ensureMatrixRecurringLoaded(currentCycleMonth);
+                if (!recData) {
+                    setMatrixViewMode('work');
+                    return;
+                }
+                _renderRecurringMatrixTable(currentCycleMonth, dates, recData);
+            } catch (err) {
+                console.warn('[renderRecurringMatrixView] error:', err);
+                if (contEl) {
+                    contEl.innerHTML = `
+                        <div class="p-8 text-center space-y-3">
+                            <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center mx-auto text-lg"><i class="fa-solid fa-lock"></i></div>
+                            <p class="text-sm font-bold text-slate-800">${escapeHtml(err.message || 'ไม่สามารถโหลดข้อมูลรับ/หักประจำได้')}</p>
+                            <div class="flex justify-center gap-2">
+                                <button type="button" onclick="refreshMatrixRecurringData()" class="px-4 py-1.5 rounded-xl bg-brand-deep text-white text-xs font-bold hover:bg-brand-navy">ลองใหม่อีกครั้ง</button>
+                                <button type="button" onclick="setMatrixViewMode('work')" class="px-4 py-1.5 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50">กลับหน้าวันทำงาน</button>
+                            </div>
+                        </div>`;
+                }
+            }
+        }
+
+        function startMatrixRecurringInlineEdit(btn) {
+            if (!isStrictFullAdmin()) return;
+            const td = btn.closest('td');
+            const empId = btn.dataset.recEmp;
+            const itemKey = btn.dataset.recKey;
+            const label = btn.dataset.recLabel || '';
+            const cycleMonth = btn.dataset.recCycle;
+            const oldVal = parseFloat(btn.dataset.recVal || 0) || 0;
+            const wasCarried = btn.dataset.recCarried === '1';
+            if (!td || !empId || !itemKey || !cycleMonth) return;
+
+            const saveKey = `${empId}|${itemKey}|${cycleMonth}`;
+            if (_matrixRecurringSavingKeys.has(saveKey)) {
+                showToast('กำลังบันทึกข้อมูลช่องนี้อยู่ กรุณารอสักครู่…', 'info');
+                return;
+            }
+
+            const prevInput = document.querySelector('#admin-matrix-table-container input[data-matrix-recurring-input]');
+            if (prevInput && prevInput.closest('td') !== td) {
+                prevInput.blur();
+            }
+
+            const origHtml = td.innerHTML;
+            td.innerHTML = `
+                <input type="number" data-matrix-recurring-input="1" min="0" max="10000000" step="any" value="${oldVal}"
+                    aria-label="กรอก ${escapeHtml(label)}"
+                    class="w-full min-w-[78px] h-7 px-1.5 text-right text-[11px] font-bold font-mono text-slate-800 bg-white border-2 border-brand-teal rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-teal/25 tabular-nums">
+            `;
+            const inputEl = td.querySelector('input[data-matrix-recurring-input]');
+            if (!inputEl) return;
+            inputEl.focus();
+            inputEl.select();
+
+            let committed = false;
+            const finishEdit = async (cancel = false) => {
+                if (committed) return;
+                committed = true;
+                if (cancel) {
+                    td.innerHTML = origHtml;
+                    return;
+                }
+                const rawNum = inputEl.value.trim() === '' ? 0 : Number(inputEl.value);
+                if (!Number.isFinite(rawNum) || rawNum < 0 || rawNum > 10000000) {
+                    showToast('จำนวนเงินต้องอยู่ระหว่าง 0 ถึง 10,000,000 บาท', 'warning');
+                    td.innerHTML = origHtml;
+                    return;
+                }
+                const newVal = Math.round(rawNum * 100) / 100;
+                const wantRecurring = _matrixRecurringSaveMode !== 'once';
+                if (newVal === oldVal && !wasCarried) {
+                    td.innerHTML = origHtml;
+                    return;
+                }
+
+                _matrixRecurringSavingKeys.add(saveKey);
+                td.innerHTML = '<div class="text-center text-[10px] text-brand-teal font-semibold py-1"><i class="fa-solid fa-spinner animate-spin"></i></div>';
+                try {
+                    const res = await postMatrixRecurringAdminAction('savePayrollRecurringAdjustment', {
+                        empId,
+                        itemKey,
+                        cycleMonth,
+                        amount: newVal,
+                        isRecurring: wantRecurring
+                    });
+                    if (!res) {
+                        td.innerHTML = origHtml;
+                        return;
+                    }
+                    const recCache = _matrixRecurringCache[cycleMonth];
+                    if (recCache && recCache.entryMap) {
+                        const pairKey = `${String(empId).trim().toUpperCase()}::${itemKey}`;
+                        if (newVal === 0) {
+                            recCache.entryMap.delete(pairKey);
+                        } else {
+                            recCache.entryMap.set(pairKey, {
+                                empId,
+                                itemKey,
+                                amount: newVal,
+                                isRecurring: wantRecurring,
+                                note: '',
+                                sourceCycle: cycleMonth,
+                                isCarried: false
+                            });
+                        }
+                        const dates = getBillingCycleDates(cycleMonth);
+                        _renderRecurringMatrixTable(cycleMonth, dates, recCache);
+                    } else {
+                        await renderSummaryMatrix();
+                    }
+                    showToast(`บันทึก ${label} (${wantRecurring ? 'ยกยอดอัตโนมัติ' : 'เฉพาะรอบนี้'}) แล้ว`, 'success');
+                } catch (err) {
+                    showToast(err.message || 'บันทึกรายการไม่สำเร็จ', 'error');
+                    td.innerHTML = origHtml;
+                } finally {
+                    _matrixRecurringSavingKeys.delete(saveKey);
+                }
+            };
+
+            inputEl.addEventListener('keydown', ev => {
+                if (ev.key === 'Enter') { ev.preventDefault(); finishEdit(false); }
+                else if (ev.key === 'Escape') { ev.preventDefault(); finishEdit(true); }
+            });
+            inputEl.addEventListener('blur', () => finishEdit(false));
+        }
+
+        async function openRecurringItemsManagerModal() {
+            if (!isStrictFullAdmin()) return;
+            const cycleMonth = (document.getElementById('billingMonth') || {}).value || '';
+            try {
+                const recData = await ensureMatrixRecurringLoaded(cycleMonth);
+                if (!recData) return;
+                const modal = document.getElementById('modal-recurring-items-manager');
+                if (!modal) return;
+                renderRecurringItemsManagerBody(recData.items || []);
+                modal.classList.remove('hidden');
+            } catch (err) {
+                showToast(err.message || 'เปิดหน้าจัดการหัวข้อไม่สำเร็จ', 'error');
+            }
+        }
+
+        function closeRecurringItemsManagerModal() {
+            const modal = document.getElementById('modal-recurring-items-manager');
+            if (modal) modal.classList.add('hidden');
+        }
+
+        function renderRecurringItemsManagerBody(items) {
+            const addListEl = document.getElementById('rec-mgr-add-list');
+            const dedListEl = document.getElementById('rec-mgr-ded-list');
+            const addCountEl = document.getElementById('rec-mgr-add-count');
+            const dedCountEl = document.getElementById('rec-mgr-ded-count');
+            const addItems = (items || []).filter(it => it.item_type === 'addition');
+            const dedItems = (items || []).filter(it => it.item_type === 'deduction');
+            if (addCountEl) addCountEl.textContent = `${addItems.length} รายการ`;
+            if (dedCountEl) dedCountEl.textContent = `${dedItems.length} รายการ`;
+
+            const renderItemRows = (list, emptyText) => {
+                if (!list.length) return `<div class="py-6 text-center text-slate-400 italic text-xs">${emptyText}</div>`;
+                return list.map(it => `
+                    <div class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200/70 hover:bg-white transition-colors">
+                        <span class="font-semibold text-slate-700 truncate">${escapeHtml(it.label)}</span>
+                        <button type="button" data-item-key="${escapeHtml(it.item_key)}" data-item-label="${escapeHtml(it.label)}" onclick="confirmDeleteRecurringItem(this.dataset.itemKey, this.dataset.itemLabel)"
+                            title="ลบหัวข้อนี้"
+                            class="shrink-0 w-7 h-7 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 flex items-center justify-center transition-colors">
+                            <i class="fa-solid fa-trash-can text-[11px]"></i>
+                        </button>
+                    </div>`).join('');
+            };
+            if (addListEl) addListEl.innerHTML = renderItemRows(addItems, 'ยังไม่มีหัวข้อเงินเพิ่ม');
+            if (dedListEl) dedListEl.innerHTML = renderItemRows(dedItems, 'ยังไม่มีหัวข้อเงินหัก');
+        }
+
+        async function submitAddRecurringItem(itemType) {
+            const inputEl = document.getElementById(itemType === 'addition' ? 'rec-mgr-add-input' : 'rec-mgr-ded-input');
+            const label = inputEl ? inputEl.value.trim() : '';
+            if (!label) {
+                showToast('กรุณากรอกชื่อหัวข้อก่อนกดเพิ่ม', 'warning');
+                if (inputEl) inputEl.focus();
+                return;
+            }
+            try {
+                const res = await postMatrixRecurringAdminAction('addPayrollAdjustmentItem', { itemType, label });
+                if (!res) return;
+                if (inputEl) inputEl.value = '';
+                _matrixRecurringCache = {};
+                const cycleMonth = (document.getElementById('billingMonth') || {}).value || '';
+                const recData = await ensureMatrixRecurringLoaded(cycleMonth);
+                if (recData) {
+                    renderRecurringItemsManagerBody(recData.items || []);
+                    if (matrixViewMode === 'recurring') {
+                        _renderRecurringMatrixTable(cycleMonth, getBillingCycleDates(cycleMonth), recData);
+                    }
+                }
+                showToast(`เพิ่มหัวข้อ "${label}" สำเร็จ`, 'success');
+            } catch (err) {
+                showToast(err.message || 'เพิ่มหัวข้อไม่สำเร็จ', 'error');
+            }
+        }
+
+        async function confirmDeleteRecurringItem(itemKey, label) {
+            if (!confirm(`ต้องการลบหัวข้อ "${label}" ออกจากตารางรับ/หักประจำหรือไม่?\n(ข้อมูลย้อนหลังในระบบยังคงอยู่ แต่คอลัมน์นี้จะถูกซ่อนและไม่ถูกนำไปรวมยอดปัจจุบัน)`)) {
+                return;
+            }
+            try {
+                const res = await postMatrixRecurringAdminAction('deletePayrollAdjustmentItem', { itemKey });
+                if (!res) return;
+                _matrixRecurringCache = {};
+                const cycleMonth = (document.getElementById('billingMonth') || {}).value || '';
+                const recData = await ensureMatrixRecurringLoaded(cycleMonth);
+                if (recData) {
+                    renderRecurringItemsManagerBody(recData.items || []);
+                    if (matrixViewMode === 'recurring') {
+                        _renderRecurringMatrixTable(cycleMonth, getBillingCycleDates(cycleMonth), recData);
+                    }
+                }
+                showToast(`ลบหัวข้อ "${label}" เรียบร้อยแล้ว`, 'success');
+            } catch (err) {
+                showToast(err.message || 'ลบหัวข้อไม่สำเร็จ', 'error');
+            }
+        }
+
         async function renderSummaryMatrix() {
+            syncMatrixRecurringTabVisibility();
             await ensureAdvanceDataLoaded();
             const currentCycleMonth = document.getElementById('billingMonth').value;
             const dates = getBillingCycleDates(currentCycleMonth);
+            if (matrixViewMode === 'recurring' && isStrictFullAdmin()) {
+                await renderRecurringMatrixView(currentCycleMonth, dates);
+                return;
+            }
             if (dates.length > 0 && !(await ensureMatrixLeaveDataLoaded(dates[0], dates[dates.length - 1]))) {
                 showToast('โหลดข้อมูลใบลาไม่สำเร็จ จึงยังไม่อัปเดต Matrix เพื่อป้องกันการแสดงวันลาเป็นวันขาด', 'error');
                 return;
