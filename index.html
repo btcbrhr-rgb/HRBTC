@@ -21574,6 +21574,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 let executiveCount = 0;
                 let dayOffCount = 0;
                 let suspendedCount = 0;
+                let exemptCount = 0;
+                let holidayWorkerCount = 0;
                 const missingCheckinList = [];
 
                 activeEmployees.forEach(emp => {
@@ -21588,13 +21590,20 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         : ((emp["วันหยุดประจําสัปดาห์"] || emp["วันหยุดประจำสัปดาห์"] || emp.day_off || emp.dayOff || '').toString().trim() === 'ผู้บริหาร');
                     if (isExec) executiveCount += 1;
 
-                    if (presentIds.has(idUpper) || onLeaveIds.has(idUpper)) return;
-                    if (isSuspended) return;
-                    if (isExec) return;
-                    if (holidayObj) return;
+                    const isPresent = presentIds.has(idUpper);
+                    const isOnLeave = onLeaveIds.has(idUpper);
                     const isDayOff = (typeof isDateEmployeeDayOff === 'function') ? isDateEmployeeDayOff(resolvedTodayKey, emp) : false;
-                    if (isDayOff) {
-                        dayOffCount += 1;
+                    if (isDayOff) dayOffCount += 1;
+
+                    if (isPresent) {
+                        if (holidayObj) holidayWorkerCount += 1;
+                        return;
+                    }
+                    if (isOnLeave) return;
+
+                    // ยกเว้นที่ไม่ต้องลงเวลาวันนี้ (พักงาน / ผู้บริหาร / วันหยุดนักขัตฤกษ์ / วันหยุดประจำสัปดาห์)
+                    if (isSuspended || isExec || holidayObj || isDayOff) {
+                        exemptCount += 1;
                         return;
                     }
 
@@ -21612,9 +21621,14 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                 missingCheckinList.sort((a, b) => a.dept.localeCompare(b.dept, 'th') || a.name.localeCompare(b.name, 'th'));
 
+                const expectedWorkforceCount = Math.max(presentIds.size, activeEmployees.length - exemptCount);
+
                 return {
                     todayKey: resolvedTodayKey,
                     activeCount: activeEmployees.length,
+                    expectedWorkforceCount,
+                    exemptCount,
+                    holidayWorkerCount,
                     resignedCount,
                     presentCount: presentIds.size,
                     presentIds,
@@ -21884,9 +21898,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         }
                         window._dashLastTodayRecords = todayRecords;
 
+                        await renderAdminDashboardLeaveToday();
                         await renderAdminDashboardAttendance(todayRecords);
                         await renderAdminDashboardTodayHistory(todayRecords);
-                        await renderAdminDashboardLeaveToday();
                         await renderDashboardExecutiveHealth();
                         await fetchAnnouncements();
                         renderAdminDashboardAnnouncements();
@@ -21925,7 +21939,6 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     const activeEmployees = Array.isArray(adminEmployeesList)
                         ? adminEmployeesList.filter(isEmployeeActiveStatus)
                         : [];
-                    let total = activeEmployees.length;
 
                     let records = Array.isArray(prefetchedRecords) ? prefetchedRecords : null;
                     if (records === null && supabaseClient) {
@@ -21952,14 +21965,29 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         lateCount = lateIds.size;
                     }
 
+                    const todayStats = computeDashboardTodayControlStats({
+                        employees: adminEmployeesList,
+                        todayRecords: Array.isArray(records) ? records : [],
+                        todayLeaveRecords: Array.isArray(adminTodayLeaveRecords) ? adminTodayLeaveRecords : [],
+                        todayKey: getLocalDateKey(new Date()),
+                        holidays: typeof getMergedHolidaysList === 'function' ? getMergedHolidaysList() : []
+                    });
+                    let total = todayStats.expectedWorkforceCount;
+                    if (!total && activeEmployees.length) total = activeEmployees.length;
                     if (!total && currentEmployeeId) total = 1;
+                    const exemptCount = todayStats.exemptCount || 0;
 
                     const ratio = total > 0 ? Math.round((present / total) * 100) : 0;
                     if (attendanceEl) attendanceEl.textContent = present;
-                    if (totalEl) totalEl.textContent = total;
+                    if (totalEl) {
+                        totalEl.textContent = total;
+                        totalEl.title = exemptCount > 0
+                            ? `กำลังพลที่ต้องลงเวลาวันนี้ ${total} คน (จากทำงานปกติ ${todayStats.activeCount} คน · ยกเว้นผู้บริหาร/วันหยุด ${exemptCount} คน)`
+                            : `พนักงานทำงานปกติ ${total} คน`;
+                    }
                     if (subEl) {
                         subEl.textContent = total > 0
-                            ? `${ratio}% (${present}/${total} คน${lateCount > 0 ? ` · สาย ${lateCount}` : ''})`
+                            ? `${ratio}% (${present}/${total} คน${lateCount > 0 ? ` · สาย ${lateCount}` : ''}${exemptCount > 0 ? ` · ยกเว้น ${exemptCount}` : ''})`
                             : 'ยังไม่มีข้อมูล';
                     }
                     if (barEl) barEl.style.width = `${Math.max(0, Math.min(100, ratio))}%`;
@@ -22249,25 +22277,30 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                             subEl.className = 'text-[10px] text-slate-400 font-medium truncate mt-0.5';
                             subEl.title = 'ไม่มีพนักงานลาวันนี้';
                         } else {
-                            // ดึงชื่อพนักงานที่ลา
+                            // ดึงชื่อพนักงานที่ลา พร้อมระบุสถานะถ้ายังรออนุมัติ
+                            let pendingTodayCount = 0;
                             const names = adminTodayLeaveRecords.map(r => {
                                 const id = String(r.emp_id || '').trim();
                                 const idUpper = id.toUpperCase();
                                 const emp = adminEmployeesMap.get(idUpper) || adminEmployeesMap.get(id) || (Array.isArray(adminEmployeesList) ? adminEmployeesList.find(e => String(e.emp_id || e['รหัสพนักงาน'] || '').trim().toUpperCase() === idUpper) : null);
-                                return emp ? (emp["ชื่อ-นามสกุล"] || emp.name || id) : (getAdminEmployeeName(id) || id);
+                                const nm = emp ? (emp["ชื่อ-นามสกุล"] || emp.name || id) : (getAdminEmployeeName(id) || id);
+                                const st = String(r.status || '').trim();
+                                const isPend = !st || st === 'รออนุมัติ' || st === 'รอตรวจสอบ';
+                                if (isPend) pendingTodayCount += 1;
+                                return { nm, isPend };
                             });
 
                             let displayText = '';
                             if (names.length === 1) {
-                                displayText = names[0];
+                                displayText = names[0].isPend ? `${names[0].nm} (รออนุมัติ)` : names[0].nm;
                             } else if (names.length === 2) {
-                                displayText = `${names[0]}, ${names[1]}`;
+                                displayText = `${names[0].nm}, ${names[1].nm}${pendingTodayCount > 0 ? ` (รอ ${pendingTodayCount})` : ''}`;
                             } else {
-                                displayText = `${names[0]}, ${names[1]} +อีก ${names.length - 2} คน`;
+                                displayText = `${names[0].nm}, ${names[1].nm} +อีก ${names.length - 2} คน${pendingTodayCount > 0 ? ` (รอ ${pendingTodayCount})` : ''}`;
                             }
                             subEl.textContent = displayText;
                             subEl.className = 'text-[10px] text-violet-700 font-bold truncate mt-0.5';
-                            subEl.title = names.join(', ');
+                            subEl.title = names.map(x => x.isPend ? `${x.nm} (รออนุมัติ)` : x.nm).join(', ');
                         }
                     }
                 } catch (e) {
@@ -22498,6 +22531,11 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                             ? (typeof formatThaiDate === 'function' ? formatThaiDate(item.start_date) : item.start_date)
                             : `${typeof formatThaiDate === 'function' ? formatThaiDate(item.start_date) : item.start_date} - ${typeof formatThaiDate === 'function' ? formatThaiDate(item.end_date) : item.end_date}`;
 
+                        const leaveStatus = String(item.status || 'อนุมัติแล้ว').trim();
+                        const isPendingStatus = leaveStatus === 'รออนุมัติ' || leaveStatus === 'รอตรวจสอบ';
+                        const statusBadgeCls = isPendingStatus
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200';
                         const badgeColor = leaveType.includes('พักร้อน') 
                             ? 'bg-sky-50 text-sky-700 border-sky-200'
                             : leaveType.includes('ป่วย')
@@ -22512,9 +22550,14 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                                 <div class="flex-1 min-w-0">
                                     <div class="flex items-center justify-between gap-2">
                                         <h4 class="text-xs font-bold text-slate-800 truncate">${escapeHtml(empName)}</h4>
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeColor} shrink-0">
-                                            ${escapeHtml(leaveType)}
-                                        </span>
+                                        <div class="flex items-center gap-1 shrink-0">
+                                            <span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-bold border ${statusBadgeCls}">
+                                                ${escapeHtml(leaveStatus)}
+                                            </span>
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeColor}">
+                                                ${escapeHtml(leaveType)}
+                                            </span>
+                                        </div>
                                     </div>
                                     <p class="text-[11px] text-slate-500 truncate">${escapeHtml(position)} · <span class="text-slate-400">${escapeHtml(dept)}</span></p>
                                     <div class="mt-1 flex items-center gap-3 text-[10px] text-slate-400">
