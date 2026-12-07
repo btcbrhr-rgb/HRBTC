@@ -21844,9 +21844,12 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
             }
 
             // ⚡ แดชบอร์ดภาพรวม (Admin Dashboard)
+            let _adminDashboardLoadSeq = 0;
+
             function loadAdminDashboard() {
                 const sec = document.getElementById("admin-sec-dashboard");
                 if (!sec) return;
+                const dashSeq = ++_adminDashboardLoadSeq;
 
                 // 🔧 Welcome Section: อัปเดตชื่อ + เวลา
                 try {
@@ -21876,6 +21879,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         if (!Array.isArray(adminEmployeesList) || adminEmployeesList.length === 0) {
                             await fetchAdminEmployeeList();
                         }
+                        if (dashSeq !== _adminDashboardLoadSeq) return;
 
                         // STEP 2: ดึงข้อมูลอนุมัติจาก Supabase (MUST be before renderAdminDashboardPending)
                         if (!adminApprovalsLoadedOnce && typeof loadAdminApprovals === 'function') {
@@ -21885,6 +21889,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                                 console.warn('[loadAdminDashboard] loadAdminApprovals error:', appErr);
                             }
                         }
+                        if (dashSeq !== _adminDashboardLoadSeq) return;
 
                         // STEP 3: ดึงเวลาทำงานวันนี้ครั้งเดียว ใช้ร่วมกันทั้ง KPI, ประวัติวันนี้, แผนก และ Radar ควบคุม
                         renderDashboardExecutiveQuickNav();
@@ -21896,17 +21901,25 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         } catch (todayErr) {
                             console.warn('[loadAdminDashboard] _fetchTodayTimeRecords error:', todayErr);
                         }
+                        if (dashSeq !== _adminDashboardLoadSeq) return;
                         window._dashLastTodayRecords = todayRecords;
 
                         await renderAdminDashboardLeaveToday();
+                        if (dashSeq !== _adminDashboardLoadSeq) return;
                         await renderAdminDashboardAttendance(todayRecords);
+                        if (dashSeq !== _adminDashboardLoadSeq) return;
                         await renderAdminDashboardTodayHistory(todayRecords);
+                        if (dashSeq !== _adminDashboardLoadSeq) return;
                         await renderDashboardExecutiveHealth();
+                        if (dashSeq !== _adminDashboardLoadSeq) return;
                         await fetchAnnouncements();
+                        if (dashSeq !== _adminDashboardLoadSeq) return;
                         renderAdminDashboardAnnouncements();
                         const yearLeaveRecords = await renderDashboardOverviewCharts();
+                        if (dashSeq !== _adminDashboardLoadSeq) return;
                         window._dashLastYearLeaveRecords = yearLeaveRecords;
                         await renderDashboardDepartmentAndLeaveStats(todayRecords, yearLeaveRecords);
+                        if (dashSeq !== _adminDashboardLoadSeq) return;
                         renderDashboardWorkforceControlAndPlanning(todayRecords, yearLeaveRecords);
 
                         console.log('[loadAdminDashboard] ✅ Dashboard loaded successfully (100% Supabase)');
@@ -22226,18 +22239,20 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
             }
 
             let adminTodayLeaveRecords = [];
+            let _adminLeaveTodaySeq = 0;
 
             /**
              * ดึงข้อมูลพนักงานที่ลางานในวันนี้จาก Supabase (leave_requests)
              * อัปเดตตัวเลขจำนวนคนลา และแสดงชื่อคนลาบนการ์ดโดยตรง
              */
             async function renderAdminDashboardLeaveToday() {
+                const mySeq = ++_adminLeaveTodaySeq;
                 try {
                     const countEl = document.getElementById('dash-kpi-leave-today');
                     const subEl = document.getElementById('dash-kpi-leave-today-sub');
-                    adminTodayLeaveRecords = [];
 
                     if (!supabaseClient) {
+                        adminTodayLeaveRecords = [];
                         if (countEl) countEl.textContent = '0';
                         if (subEl) {
                             subEl.textContent = 'ไม่มีพนักงานลาวันนี้';
@@ -22253,6 +22268,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         .lte('start_date', todayKey)
                         .gte('end_date', todayKey);
 
+                    // ป้องกันการเขียนทับหรือยัดรายการซ้ำเมื่อมี async call ซ้อนกันหลายรอบ
+                    if (mySeq !== _adminLeaveTodaySeq) return;
+
+                    const nextLeaveRecords = [];
                     if (!error && Array.isArray(data)) {
                         // กรองเฉพาะคำขอที่ไม่ถูกปฏิเสธหรือไม่ถูกยกเลิก และ deduplicate รายคน (ป้องกันนับซ้ำเมื่อมีคำขอคาบเกี่ยว)
                         const seenLeaveEmpIds = new Set();
@@ -22264,9 +22283,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                             const idUpper = String(row.emp_id || '').trim().toUpperCase();
                             if (!idUpper || seenLeaveEmpIds.has(idUpper)) return;
                             seenLeaveEmpIds.add(idUpper);
-                            adminTodayLeaveRecords.push(row);
+                            nextLeaveRecords.push(row);
                         });
                     }
+                    adminTodayLeaveRecords = nextLeaveRecords;
 
                     const count = adminTodayLeaveRecords.length;
                     if (countEl) countEl.textContent = count;
@@ -24042,8 +24062,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 const sec = document.getElementById("admin-sec-dashboard");
                 if (!sec || sec.classList.contains("hidden")) return;
                 renderAdminDashboardPending();
-                renderAdminDashboardLeaveToday();
                 renderDashboardExecutiveQuickNav();
+                Promise.resolve(renderAdminDashboardLeaveToday()).then(() => {
+                    renderDashboardWorkforceControlAndPlanning(window._dashLastTodayRecords || adminTodayAttendanceRecords, window._dashLastYearLeaveRecords || null);
+                });
                 const advCycleEl = document.getElementById('dash-health-advance-cycle');
                 if (advCycleEl) {
                     const cycleRange = window._execHealthCycleRange || getDashboardAccountingCycleRange(new Date());
@@ -24055,7 +24077,6 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     });
                     advCycleEl.textContent = `฿${planPreview.advanceStats.cycleApprovedAmount.toLocaleString()}`;
                 }
-                renderDashboardWorkforceControlAndPlanning(window._dashLastTodayRecords || adminTodayAttendanceRecords, window._dashLastYearLeaveRecords || null);
             }
 
             // อัปเดต Summary Stat Cards ในหน้าอนุมัติทั้ง 3 หมวด
