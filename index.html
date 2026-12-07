@@ -41103,13 +41103,28 @@ ${slip.textSample}
             groupRow.innerHTML = groupHtml;
 
             let subHtml = '';
+            const renderItemColHeader = (it, idx, toneCls, hoverCls) => `
+                <th class="py-1.5 px-2 min-w-[96px] text-right font-bold text-[10px] border-r border-b border-slate-200 ${toneCls} ${idx === 0 ? 'border-l-2 border-l-slate-400' : ''}" title="${escapeHtml(it.label)}">
+                    <div class="inline-flex items-center justify-end gap-1 w-full">
+                        <span class="truncate">${escapeHtml(it.label)}</span>
+                        <button type="button"
+                            data-clear-col-key="${escapeHtml(it.item_key)}"
+                            data-clear-col-label="${escapeHtml(it.label)}"
+                            onclick="confirmClearRecurringColumn(this.dataset.clearColKey, this.dataset.clearColLabel)"
+                            title="ลบข้อมูลทั้งคอลัมน์ (${escapeHtml(it.label)})"
+                            aria-label="ลบข้อมูลทั้งคอลัมน์ ${escapeHtml(it.label)}"
+                            class="shrink-0 w-4 h-4 rounded flex items-center justify-center opacity-60 hover:opacity-100 ${hoverCls} transition-colors">
+                            <i class="fa-solid fa-eraser text-[9px]"></i>
+                        </button>
+                    </div>
+                </th>`;
             addItems.forEach((it, idx) => {
-                subHtml += `<th class="py-1.5 px-2 min-w-[92px] text-right font-bold text-[10px] border-r border-b border-slate-200 bg-emerald-50/70 text-emerald-900 ${idx === 0 ? 'border-l-2 border-l-slate-400' : ''}" title="${escapeHtml(it.label)}">${escapeHtml(it.label)}</th>`;
+                subHtml += renderItemColHeader(it, idx, 'bg-emerald-50/70 text-emerald-900', 'text-emerald-700 hover:bg-emerald-200/70 hover:text-rose-700');
             });
             subHtml += `<th class="py-1.5 px-2 min-w-[92px] text-right font-extrabold text-[10px] border-r border-b border-slate-200 bg-emerald-100 text-emerald-950 ${addItems.length === 0 ? 'border-l-2 border-l-slate-400' : ''}">รวมเงินเพิ่ม</th>`;
 
             dedItems.forEach((it, idx) => {
-                subHtml += `<th class="py-1.5 px-2 min-w-[96px] text-right font-bold text-[10px] border-r border-b border-slate-200 bg-rose-50/70 text-rose-900 ${idx === 0 ? 'border-l-2 border-l-slate-400' : ''}" title="${escapeHtml(it.label)}">${escapeHtml(it.label)}</th>`;
+                subHtml += renderItemColHeader(it, idx, 'bg-rose-50/70 text-rose-900', 'text-rose-600 hover:bg-rose-200/70 hover:text-rose-900');
             });
             subHtml += `<th class="py-1.5 px-2 min-w-[92px] text-right font-extrabold text-[10px] border-r border-b border-slate-200 bg-rose-100 text-rose-950 ${dedItems.length === 0 ? 'border-l-2 border-l-slate-400' : ''}">รวมเงินหัก</th>`;
 
@@ -41508,6 +41523,69 @@ ${slip.textSample}
                 showToast(`เพิ่มหัวข้อ "${label}" สำเร็จ`, 'success');
             } catch (err) {
                 showToast(err.message || 'เพิ่มหัวข้อไม่สำเร็จ', 'error');
+            }
+        }
+
+        async function confirmClearRecurringColumn(itemKey, label) {
+            if (!isStrictFullAdmin()) return;
+            const cycleMonth = _getActiveRecurringCycleMonth();
+            if (!itemKey || !cycleMonth) return;
+
+            const recData = _matrixRecurringCache[cycleMonth] || await ensureMatrixRecurringLoaded(cycleMonth);
+            if (!recData || !(recData.entryMap instanceof Map)) return;
+
+            const dates = getBillingCycleDates(cycleMonth);
+            const matrixSearchEl = document.getElementById('matrixEmpSearch');
+            const matrixSearchTerm = (matrixSearchEl ? matrixSearchEl.value : '').trim().toLowerCase();
+            const isFiltered = activeProject !== 'all' || Boolean(matrixSearchTerm);
+            const targetEmps = employees.filter(emp => {
+                const matchProject = activeProject === 'all' || isEmpWorkedInProject(emp.id, activeProject, dates);
+                const matchSearch = !matrixSearchTerm
+                    || emp.name.toLowerCase().includes(matrixSearchTerm)
+                    || String(emp.id).toLowerCase().includes(matrixSearchTerm);
+                return matchProject && matchSearch;
+            });
+
+            const nonZeroEmpIds = [];
+            targetEmps.forEach(emp => {
+                const ent = recData.entryMap.get(`${String(emp.id || '').trim().toUpperCase()}::${itemKey}`);
+                if (ent && Number(ent.amount) !== 0) {
+                    nonZeroEmpIds.push(emp.id);
+                }
+            });
+
+            if (nonZeroEmpIds.length === 0) {
+                showToast(`คอลัมน์ "${label}" ยังไม่มีข้อมูลให้ลบ`, 'info');
+                return;
+            }
+
+            const scopeText = isFiltered
+                ? `เฉพาะกลุ่มที่แสดงอยู่ (${nonZeroEmpIds.length} คนที่มีข้อมูล)`
+                : `พนักงานทั้งหมดในคอลัมน์นี้ (${nonZeroEmpIds.length} คนที่มีข้อมูล)`;
+            if (!confirm(`ต้องการลบข้อมูลในคอลัมน์ "${label}" สำหรับ ${scopeText} ตั้งแต่รอบ ${cycleMonth} เป็นต้นไปหรือไม่?\n(หัวข้อคอลัมน์ยังคงอยู่ และยอดของรอบก่อนหน้าไม่ถูกแก้ไข)`)) {
+                return;
+            }
+
+            try {
+                const payload = { itemKey, cycleMonth };
+                if (isFiltered) {
+                    payload.empIds = targetEmps.map(emp => emp.id);
+                }
+                const res = await postMatrixRecurringAdminAction('clearPayrollAdjustmentColumn', payload);
+                if (!res) return;
+                _matrixRecurringCache = {};
+                const freshData = await ensureMatrixRecurringLoaded(cycleMonth);
+                if (freshData) {
+                    if (matrixViewMode === 'recurring') {
+                        _renderRecurringMatrixTable(cycleMonth, dates, freshData);
+                    } else if (typeof renderSummaryMatrix === 'function') {
+                        renderSummaryMatrix();
+                    }
+                }
+                const clearedCount = (res.data && Number(res.data.clearedCount)) || nonZeroEmpIds.length;
+                showToast(`ลบข้อมูลทั้งคอลัมน์ "${label}" แล้ว (${clearedCount} รายการ)`, 'success');
+            } catch (err) {
+                showToast(err.message || 'ลบข้อมูลทั้งคอลัมน์ไม่สำเร็จ', 'error');
             }
         }
 
