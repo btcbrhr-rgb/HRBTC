@@ -9434,7 +9434,21 @@
                                             <i class="fa-solid fa-eraser" aria-hidden="true"></i> ล้างขอบเขต
                                         </button>
                                     </div>
-                                    <p id="geofence-location-status" class="min-h-5 text-[10px] text-slate-500" role="status" aria-live="polite">ใช้ GPS เฉพาะเมื่อกดปุ่ม; หรือคลิกแผนที่เพื่อกำหนดตำแหน่งเอง</p>
+                                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end" aria-label="กำหนดพิกัดด้วยตัวเลข">
+                                        <div class="space-y-1">
+                                            <label for="geofence-coordinate-lat" class="text-[11px] font-semibold text-slate-700">ละติจูด (Latitude)</label>
+                                            <input id="geofence-coordinate-lat" type="number" min="-90" max="90" step="any" inputmode="decimal" aria-describedby="geofence-coordinate-hint" class="min-h-11 w-full rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                        </div>
+                                        <div class="space-y-1">
+                                            <label for="geofence-coordinate-lng" class="text-[11px] font-semibold text-slate-700">ลองจิจูด (Longitude)</label>
+                                            <input id="geofence-coordinate-lng" type="number" min="-180" max="180" step="any" inputmode="decimal" aria-describedby="geofence-coordinate-hint" class="min-h-11 w-full rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                        </div>
+                                        <button type="button" onclick="applyAttendanceGeofenceCoordinates_()" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-cyan-200 bg-cyan-50 px-3 text-xs font-bold text-cyan-800 hover:bg-cyan-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                            <i class="fa-solid fa-location-dot" aria-hidden="true"></i> ใช้พิกัดนี้
+                                        </button>
+                                    </div>
+                                    <p id="geofence-coordinate-hint" class="text-[10px] leading-4 text-slate-500">กรอกพิกัดองศาทศนิยม เช่น 13.756331, 100.501762; Point จะย้ายหมุด ส่วน Corridor จะเพิ่มจุดต่อท้าย</p>
+                                    <p id="geofence-location-status" class="min-h-5 text-[10px] text-slate-500" role="status" aria-live="polite">ใช้ GPS เมื่อกดปุ่ม คลิกแผนที่ หรือกรอกละติจูด/ลองจิจูดเพื่อกำหนดตำแหน่ง</p>
                                 </section>
 
                                 <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3" aria-labelledby="geofence-policy-heading">
@@ -35674,6 +35688,55 @@ ${slip.textSample}
                 }
             }
 
+            function applyAttendanceGeofenceCoordinates_() {
+                const latitudeInput = document.getElementById('geofence-coordinate-lat');
+                const longitudeInput = document.getElementById('geofence-coordinate-lng');
+                const status = document.getElementById('geofence-location-status');
+                const latitudeText = latitudeInput.value.trim();
+                const longitudeText = longitudeInput.value.trim();
+                const latitude = Number(latitudeText);
+                const longitude = Number(longitudeText);
+                if (!latitudeText || !longitudeText || !Number.isFinite(latitude) ||
+                    latitude < -90 || latitude > 90 || !Number.isFinite(longitude) ||
+                    longitude < -180 || longitude > 180) {
+                    const message = 'พิกัดไม่ถูกต้อง; ละติจูดต้องอยู่ระหว่าง -90 ถึง 90 และลองจิจูดระหว่าง -180 ถึง 180';
+                    status.textContent = message;
+                    showToast(message, 'warning');
+                    return;
+                }
+                if (!attendanceGeofenceMap) {
+                    const message = 'แผนที่ยังไม่พร้อม; โหลดแท็บพื้นที่ลงเวลาอีกครั้งแล้วลองใหม่';
+                    status.textContent = message;
+                    showToast(message, 'warning');
+                    return;
+                }
+
+                const location = [latitude, longitude];
+                if (document.getElementById('geofence-shape-type').value === 'point') {
+                    attendanceGeofenceCenter = location;
+                    attendanceGeofenceMap.setView(location, 17);
+                } else {
+                    attendanceGeofencePath.push(location);
+                }
+                renderAttendanceGeofenceShape_();
+                if (document.getElementById('geofence-shape-type').value === 'corridor') {
+                    zoomToAttendanceGeofenceShape_();
+                }
+                status.textContent = 'กำหนดตำแหน่งจากพิกัดตัวเลขแล้ว; ตรวจสอบหมุดหรือแนวเส้นทางบนแผนที่ก่อนบันทึก';
+            }
+
+            function syncAttendanceGeofenceCoordinateInputs_() {
+                const latitudeInput = document.getElementById('geofence-coordinate-lat');
+                const longitudeInput = document.getElementById('geofence-coordinate-lng');
+                if (!latitudeInput || !longitudeInput) return;
+                const shapeType = document.getElementById('geofence-shape-type').value;
+                const location = shapeType === 'point'
+                    ? attendanceGeofenceCenter
+                    : attendanceGeofencePath[attendanceGeofencePath.length - 1];
+                latitudeInput.value = location ? Number(location[0]).toFixed(6) : '';
+                longitudeInput.value = location ? Number(location[1]).toFixed(6) : '';
+            }
+
             function renderAttendanceGeofenceShape_() {
                 if (!attendanceGeofenceMap || !attendanceGeofenceLayers || !window.L) return;
                 attendanceGeofenceLayers.clearLayers();
@@ -35725,6 +35788,7 @@ ${slip.textSample}
                         }));
                     }
                 }
+                syncAttendanceGeofenceCoordinateInputs_();
                 updateAttendanceGeofenceMapLink_();
             }
 
