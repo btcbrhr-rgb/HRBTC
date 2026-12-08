@@ -7573,8 +7573,8 @@
                                     class="bg-teal-50 hover:bg-teal-100 text-teal-700 text-xs font-semibold px-2.5 py-1.5 rounded-xl border border-teal-200/80 transition-all flex items-center gap-1.5 shadow-2xs whitespace-nowrap">
                                     <i class="fa-solid fa-chart-column text-[11px]" aria-hidden="true"></i> สรุปสิทธิวันลา
                                 </button>
-                                <button type="button" onclick="switchAdminLeaveSubtab('warnings')" title="ดูทะเบียนประวัติใบเตือนพนักงาน"
-                                    class="bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold px-2.5 py-1.5 rounded-xl border border-rose-200/80 transition-all flex items-center gap-1.5 shadow-2xs whitespace-nowrap">
+                                <button id="btn-leave-warnings-tool" type="button" onclick="switchAdminLeaveSubtab('warnings')" title="ดูทะเบียนประวัติใบเตือนพนักงาน (เฉพาะ Administrator)"
+                                    class="hidden bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold px-2.5 py-1.5 rounded-xl border border-rose-200/80 transition-all items-center gap-1.5 shadow-2xs whitespace-nowrap">
                                     <i class="fa-solid fa-file-circle-exclamation text-[11px]" aria-hidden="true"></i> ประวัติใบเตือน
                                     <span id="leave-warning-tab-count" aria-live="polite" class="rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold text-white leading-none">—</span>
                                 </button>
@@ -7652,9 +7652,9 @@
                                             class="admin-leave-subtab rounded-lg bg-brand-deep px-3 py-1.5 text-xs font-semibold text-white transition-all whitespace-nowrap">
                                             <i class="fa-solid fa-chart-column mr-1" aria-hidden="true"></i>สรุปสิทธิวันลา
                                         </button>
-                                        <button type="button" role="tab" aria-selected="false" aria-controls="admin-leave-warnings-view" data-leave-tool-tab="warnings"
+                                        <button id="btn-leave-tool-tab-warnings" type="button" role="tab" aria-selected="false" aria-controls="admin-leave-warnings-view" data-leave-tool-tab="warnings"
                                             tabindex="-1" onkeydown="handleAdminLeaveSubtabKeydown(event)" onclick="switchAdminLeaveSubtab('warnings', this)"
-                                            class="admin-leave-subtab rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition-all whitespace-nowrap">
+                                            class="hidden admin-leave-subtab rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition-all whitespace-nowrap">
                                             <i class="fa-solid fa-file-circle-exclamation mr-1" aria-hidden="true"></i>ประวัติใบเตือน
                                         </button>
                                         <button type="button" role="tab" aria-selected="false" aria-controls="admin-leave-law-view" data-leave-tool-tab="law"
@@ -7694,7 +7694,7 @@
                                     <span class="text-xs text-slate-500">ไม่มีข้อมูลฐานคำนวณ</span>
                                 </div>
                             </div>
-                            <div class="bg-red-50 rounded-xl p-4 border border-red-200 shadow-sm">
+                            <div id="leave-summary-kpi-warnings-card" class="hidden bg-red-50 rounded-xl p-4 border border-red-200 shadow-sm">
                                 <p class="text-xs font-semibold text-red-600 uppercase">ออกหนังสือเตือนสะสม</p>
                                 <div class="mt-2 flex items-baseline justify-between">
                                     <span id="leave-summary-kpi-warnings" class="text-2xl font-bold text-red-600">—</span>
@@ -11660,6 +11660,7 @@ let adminLeaveRequestRecords = [];
 let adminLeaveRequestRecordsLoaded = false;
 let adminLeaveWarningRecords = [];
 let adminWarningAccessPin = '';
+let leaveWarningLoadedOnce = false;
 let leaveWarningPage = 1;
 let leaveWarningPageSize = 25;
 let leaveWarningTotal = 0;
@@ -14096,10 +14097,12 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 if (typeof closeAdminLeaveToolModal === 'function') closeAdminLeaveToolModal();
                 adminLeaveWarningRecords = [];
                 leaveWarningTotal = 0;
+                leaveWarningLoadedOnce = false;
                 const warningKpi = document.getElementById('leave-summary-kpi-warnings');
                 if (warningKpi) warningKpi.textContent = '—';
                 const warningTabCount = document.getElementById('leave-warning-tab-count');
                 if (warningTabCount) warningTabCount.textContent = '—';
+                if (typeof syncLeaveWarningsAccessVisibility === 'function') syncLeaveWarningsAccessVisibility();
                 leaveWarningPage = 1;
                 leaveWarningAppliedSearch = '';
                 leaveWarningRequestToken++;
@@ -20982,6 +20985,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
             // 🔒 ซ่อน/แสดงเมนู admin ตามสิทธิ์
             function filterAdminMenusByPermission(role) {
                 const normalizedRole = (role || "").toString().trim().toLowerCase();
+                // 🔒 ซ่อนปุ่ม/แท็บเฉพาะ Administrator เท่านั้น (ไม่รวม Manager / sub-admin)
+                if (typeof syncLeaveWarningsAccessVisibility === 'function') syncLeaveWarningsAccessVisibility();
                 // Administrator หรือ Admin เต็มสิทธิ์ เห็นทุกเมนู — แสดงทั้งหมด
                 if (normalizedRole === 'administrator' || normalizedRole === 'admin') {
                     document.querySelectorAll('[id^="admin-menu-"]').forEach(el => el.closest('.space-y-1')?.querySelector('button') && (el.style.display = ''));
@@ -21407,6 +21412,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 } else if (tabId === 'approve-leave') {
                     titleEl.textContent = "อนุมัติใบลางาน";
                     descEl.textContent = "ตรวจสอบคำขอลาที่ยังรออนุมัติ และดูผลการอนุมัติที่ผ่านมา";
+                    if (typeof syncLeaveWarningsAccessVisibility === 'function') syncLeaveWarningsAccessVisibility();
                     switchApprovalSectionTab('leave', 'pending');
                 } else if (tabId === 'approve-correction') {
                     titleEl.textContent = "อนุมัติแก้ไขเวลา";
@@ -22109,6 +22115,13 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 listEl.innerHTML = filtered.map((item, idx) => {
                     const initials = (item.empName || item.empId || 'U')
                         .split(/\s+/).filter(Boolean).slice(0, 2).map(s => s[0]).join('').toUpperCase() || 'U';
+                    const isClockOut = item.actionType === 'out';
+                    const cardTone = isClockOut
+                        ? 'border-violet-200 bg-violet-50/60 hover:bg-violet-50 hover:border-violet-300'
+                        : 'border-sky-200 bg-sky-50/60 hover:bg-sky-50 hover:border-sky-300';
+                    const actionTone = isClockOut
+                        ? 'border-violet-200 bg-violet-100 text-violet-700'
+                        : 'border-sky-200 bg-sky-100 text-sky-700';
                     const avatarHtml = item.avatarUrl
                         ? `<img src="${escapeHtml(item.avatarUrl)}" alt="" class="w-14 h-14 rounded-full object-cover border-2 border-white shadow-sm bg-slate-100" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
                            <div style="display:none" class="w-14 h-14 rounded-full bg-indigo-50 text-indigo-600 border-2 border-white shadow-sm items-center justify-center text-sm font-extrabold">${escapeHtml(initials)}</div>`
@@ -22132,7 +22145,11 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         : '';
 
                     return `
-                        <div class="w-[158px] sm:w-[172px] shrink-0 rounded-2xl border border-slate-200/80 bg-slate-50/40 hover:bg-white hover:border-indigo-200/90 p-3 flex flex-col items-center text-center relative transition-all shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                        <div class="w-[158px] sm:w-[172px] shrink-0 rounded-2xl border ${cardTone} p-3 flex flex-col items-center text-center relative transition-all shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                            <span class="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-bold ${actionTone}">
+                                <i class="fa-solid ${isClockOut ? 'fa-arrow-right-from-bracket' : 'fa-arrow-right-to-bracket'}" aria-hidden="true"></i>
+                                <span>${isClockOut ? 'ลงออก' : 'ลงเข้า'}</span>
+                            </span>
                             <span class="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${pillBg}">
                                 <span class="w-1.5 h-1.5 rounded-full ${pillDot}"></span>
                                 <span>${pillText}</span>
@@ -22243,6 +22260,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                             subLabel,
                             avatarUrl,
                             category,
+                            actionType: hasClockOut ? 'out' : 'in',
                             timeLabel: displayTime(hasClockOut ? record.time_out : record.time_in),
                             actionLabel: hasClockOut ? 'ออกงาน' : 'เข้างาน',
                             methodIcon: _getDashHistoryMethodIcon(record)
@@ -25996,9 +26014,32 @@ async function loadAdminEmployees() {
             }
             window.closeAdminLeaveToolModal = closeAdminLeaveToolModal;
 
+            function syncLeaveWarningsAccessVisibility() {
+                const allowed = typeof isStrictFullAdmin === 'function' ? isStrictFullAdmin() : false;
+                const toolbarBtn = document.getElementById('btn-leave-warnings-tool');
+                if (toolbarBtn) {
+                    toolbarBtn.classList.toggle('hidden', !allowed);
+                    toolbarBtn.classList.toggle('flex', allowed);
+                }
+                const modalTabBtn = document.getElementById('btn-leave-tool-tab-warnings');
+                if (modalTabBtn) {
+                    modalTabBtn.classList.toggle('hidden', !allowed);
+                }
+                const kpiCard = document.getElementById('leave-summary-kpi-warnings-card');
+                if (kpiCard) {
+                    kpiCard.classList.toggle('hidden', !allowed);
+                }
+            }
+            window.syncLeaveWarningsAccessVisibility = syncLeaveWarningsAccessVisibility;
+
             function switchAdminLeaveSubtab(tabName, button, options = {}) {
                 if (!tabName || tabName === 'requests') {
                     closeAdminLeaveToolModal();
+                    return;
+                }
+                syncLeaveWarningsAccessVisibility();
+                if (tabName === 'warnings' && !(typeof isStrictFullAdmin === 'function' && isStrictFullAdmin())) {
+                    showToast('⚠️ ประวัติใบเตือนเปิดให้เฉพาะบัญชี Administrator เท่านั้น', 'warning');
                     return;
                 }
                 const modal = document.getElementById('admin-leave-tool-modal');
@@ -26288,9 +26329,12 @@ async function loadAdminEmployees() {
                         ? '<span class="ml-1 inline-flex rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-800">เกินสิทธิ</span>'
                         : '';
                     const department = getLeaveSummaryDepartment(employee);
-                    const warningAction = overQuota
+                    const canIssueWarning = typeof isStrictFullAdmin === 'function' && isStrictFullAdmin();
+                    const warningAction = (overQuota && canIssueWarning)
                         ? `<button type="button" data-leave-summary-employee="${escapeHtml(empId)}" aria-label="เปิดแบบฟอร์มหนังสือเตือน ${escapeHtml(empId)} ${escapeHtml(name || '')}" class="min-h-11 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500">ออกใบเตือน</button>`
-                        : '<span class="text-slate-400 text-xs">ปกติ</span>';
+                        : (overQuota
+                            ? '<span class="text-rose-600 text-xs font-semibold">เกินสิทธิ</span>'
+                            : '<span class="text-slate-400 text-xs">ปกติ</span>');
                     return `<tr class="${overQuota ? 'leave-summary-over-quota' : ''}"><td class="font-mono">${escapeHtml(empId)}</td><td class="font-bold" title="ลาไม่รับค่าจ้าง ${formatLeaveSummaryDays(usage.unpaid)} วัน">${escapeHtml(name || '-')}${quotaStatus}</td><td>${escapeHtml(department || '—')}</td>${leaveCells}<td class="leave-summary-cell--total">${formatLeaveSummaryDays(employeeTotals.entitled)}</td><td class="leave-summary-cell--total">${formatLeaveSummaryDays(employeeTotals.used)}</td><td class="leave-summary-cell--total ${employeeTotals.remaining < 0 ? 'text-rose-700' : ''}">${formatLeaveSummaryDays(employeeTotals.remaining)}</td><td class="text-center">${warningAction}</td></tr>`;
                 });
 
@@ -26308,11 +26352,15 @@ async function loadAdminEmployees() {
                 const warningKpi = document.getElementById('leave-summary-kpi-warnings');
                 if (employeeKpi) employeeKpi.textContent = displayedEmployeeCount.toLocaleString('th-TH');
                 if (usedKpi) usedKpi.textContent = formatLeaveSummaryDays(displayedUsedDays);
-                if (warningKpi) warningKpi.textContent = adminWarningAccessPin ? leaveWarningTotal.toLocaleString('th-TH') : '—';
+                if (warningKpi) warningKpi.textContent = leaveWarningLoadedOnce ? leaveWarningTotal.toLocaleString('th-TH') : '—';
                 if (!body.dataset.leaveSummaryManageBound) {
                     body.addEventListener('click', event => {
                         const button = event.target instanceof Element ? event.target.closest('[data-leave-summary-employee]') : null;
                         if (!button) return;
+                        if (!(typeof isStrictFullAdmin === 'function' && isStrictFullAdmin())) {
+                            showToast('⚠️ ประวัติใบเตือนเปิดให้เฉพาะบัญชี Administrator เท่านั้น', 'warning');
+                            return;
+                        }
                         const warningTab = document.querySelector('.admin-leave-subtab[aria-controls="admin-leave-warnings-view"]');
                         switchAdminLeaveSubtab('warnings', warningTab, { skipWarningLoad: true });
                         populateLeaveWarningEmployeeOptions();
@@ -26372,9 +26420,24 @@ async function loadAdminEmployees() {
                 });
             }
 
+            function getLeaveWarningSessionToken_() {
+                return (typeof sessionToken !== 'undefined' && sessionToken)
+                    ? sessionToken
+                    : (sessionStorage.getItem('hrbtc_session_token') || '');
+            }
+
             async function loadLeaveWarningRecords(options = {}) {
                 const body = document.getElementById('leave-warning-table-body');
                 if (!body) return;
+                if (!(typeof isStrictFullAdmin === 'function' && isStrictFullAdmin())) {
+                    body.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-rose-600">ประวัติใบเตือนเปิดให้เฉพาะบัญชี Administrator เท่านั้น</td></tr>';
+                    return;
+                }
+                const activeToken = getLeaveWarningSessionToken_();
+                if (!activeToken) {
+                    body.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-rose-600">เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่ด้วยบัญชี Administrator</td></tr>';
+                    return;
+                }
                 if (Number.isSafeInteger(options.page) && options.page > 0) leaveWarningPage = options.page;
                 const searchInput = (document.getElementById('leave-warning-search')?.value || '').trim();
                 const referenceMatch = searchInput.match(/^BTC-HR-REF-0*(\d+)$/i);
@@ -26385,17 +26448,6 @@ async function loadAdminEmployees() {
                     leaveWarningSearchTimer = null;
                 }
                 const requestToken = ++leaveWarningRequestToken;
-                if (!adminWarningAccessPin) {
-                    adminWarningAccessPin = await requestLeaveWarningPin();
-                    if (!adminWarningAccessPin) {
-                        body.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-slate-500">ยกเลิกการยืนยัน PIN จึงยังไม่โหลดข้อมูลทะเบียน</td></tr>';
-                        const warningKpi = document.getElementById('leave-summary-kpi-warnings');
-                        const warningTabCount = document.getElementById('leave-warning-tab-count');
-                        if (warningKpi) warningKpi.textContent = '—';
-                        if (warningTabCount) warningTabCount.textContent = '—';
-                        return;
-                    }
-                }
                 body.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-slate-500"><i class="fa-solid fa-spinner fa-pulse" aria-hidden="true"></i> กำลังโหลดทะเบียน…</td></tr>';
                 try {
                     const apiUrl = SERVER_API_URL || window.HRBT_CONFIG?.getGasUrl?.() || window.GAS_WEB_APP_URL || '/api/gas-proxy';
@@ -26405,7 +26457,7 @@ async function loadAdminEmployees() {
                         body: JSON.stringify({
                             "action": 'listWarningRecords',
                             adminId: currentEmployeeId,
-                            adminPin: adminWarningAccessPin,
+                            sessionToken: activeToken,
                             page: leaveWarningPage,
                             pageSize: leaveWarningPageSize,
                             search
@@ -26415,8 +26467,8 @@ async function loadAdminEmployees() {
                     });
                     if (requestToken !== leaveWarningRequestToken) return;
                     if (result.status !== 'success') {
-                        if (result.code === 'INVALID_ADMIN_PIN') {
-                            adminWarningAccessPin = '';
+                        if (result.code === 'UNAUTHORIZED') {
+                            leaveWarningLoadedOnce = false;
                             const warningKpi = document.getElementById('leave-summary-kpi-warnings');
                             const warningTabCount = document.getElementById('leave-warning-tab-count');
                             if (warningKpi) warningKpi.textContent = '—';
@@ -26426,6 +26478,7 @@ async function loadAdminEmployees() {
                     }
                     adminLeaveWarningRecords = Array.isArray(result.data?.records) ? result.data.records : [];
                     leaveWarningTotal = Number(result.data?.total) || 0;
+                    leaveWarningLoadedOnce = true;
                     if (!search) {
                         const warningKpi = document.getElementById('leave-summary-kpi-warnings');
                         const warningTabCount = document.getElementById('leave-warning-tab-count');
@@ -26638,12 +26691,15 @@ async function loadAdminEmployees() {
             }
 
             async function postLeaveWarningAdminAction(action, fields = {}) {
+                if (!(typeof isStrictFullAdmin === 'function' && isStrictFullAdmin())) {
+                    throw new Error('ประวัติใบเตือนเปิดให้เฉพาะบัญชี Administrator เท่านั้น');
+                }
                 if (!currentEmployeeId || !SERVER_API_URL) {
                     throw new Error('ไม่พบข้อมูลผู้ใช้งานหรือ API กรุณาเข้าสู่ระบบใหม่');
                 }
-                if (!adminWarningAccessPin) {
-                    adminWarningAccessPin = await requestLeaveWarningPin();
-                    if (!adminWarningAccessPin) return null;
+                const activeToken = getLeaveWarningSessionToken_();
+                if (!activeToken) {
+                    throw new Error('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่ด้วยบัญชี Administrator');
                 }
                 const result = await fetchWithTimeout(SERVER_API_URL, {
                     method: 'POST',
@@ -26651,13 +26707,12 @@ async function loadAdminEmployees() {
                     body: JSON.stringify({
                         action,
                         adminId: currentEmployeeId,
-                        adminPin: adminWarningAccessPin,
+                        sessionToken: activeToken,
                         ...fields
                     }),
                     timeout: 60000,
                     preferConfiguredProxy: true
                 });
-                if (result.code === 'INVALID_ADMIN_PIN') adminWarningAccessPin = '';
                 if (result.status !== 'success' && result.code !== 'RESTORE_PARTIAL') {
                     throw new Error(result.message || 'ดำเนินการทะเบียนหนังสือเตือนไม่สำเร็จ');
                 }
@@ -26717,6 +26772,10 @@ async function loadAdminEmployees() {
 
             async function submitLeaveWarning(event) {
                 event.preventDefault();
+                if (!(typeof isStrictFullAdmin === 'function' && isStrictFullAdmin())) {
+                    showToast('⚠️ ประวัติใบเตือนเปิดให้เฉพาะบัญชี Administrator เท่านั้น', 'warning');
+                    return;
+                }
                 const form = document.getElementById('leave-warning-form');
                 const button = document.getElementById('leave-warning-submit');
                 if (!form || !button) return;
@@ -26724,16 +26783,17 @@ async function loadAdminEmployees() {
                     showToast('ไม่พบข้อมูลผู้ใช้งานหรือ API กรุณาเข้าสู่ระบบใหม่', 'error');
                     return;
                 }
-                if (!adminWarningAccessPin) {
-                    adminWarningAccessPin = await requestLeaveWarningPin();
-                    if (!adminWarningAccessPin) return;
+                const activeToken = getLeaveWarningSessionToken_();
+                if (!activeToken) {
+                    showToast('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่ด้วยบัญชี Administrator', 'error');
+                    return;
                 }
                 button.disabled = true;
                 try {
                     const payload = {
                         "action": 'createWarningRecord',
                         adminId: currentEmployeeId,
-                        adminPin: adminWarningAccessPin,
+                        sessionToken: activeToken,
                         empId: document.getElementById('leave-warning-employee').value,
                         issuedDate: document.getElementById('leave-warning-date').value,
                         warningType: document.getElementById('leave-warning-type').value.trim(),
@@ -26756,7 +26816,6 @@ async function loadAdminEmployees() {
                         preferConfiguredProxy: true
                     });
                     if (result.status !== 'success') {
-                        if (result.code === 'INVALID_ADMIN_PIN') adminWarningAccessPin = '';
                         throw new Error(result.message || 'บันทึกหนังสือเตือนไม่สำเร็จ');
                     }
                     const entryDialog = document.getElementById('leave-warning-entry-dialog');
@@ -26776,15 +26835,20 @@ async function loadAdminEmployees() {
             }
 
             async function recordLeaveWarningAcknowledgment(recordId) {
+                if (!(typeof isStrictFullAdmin === 'function' && isStrictFullAdmin())) {
+                    showToast('⚠️ ประวัติใบเตือนเปิดให้เฉพาะบัญชี Administrator เท่านั้น', 'warning');
+                    return;
+                }
                 const acknowledgedBy = window.prompt('กรอกชื่อพนักงาน/ผู้รับทราบตามเอกสารจริง');
                 if (!acknowledgedBy || !acknowledgedBy.trim()) return;
                 if (!currentEmployeeId || !SERVER_API_URL) {
                     showToast('ไม่พบข้อมูลผู้ใช้งานหรือ API กรุณาเข้าสู่ระบบใหม่', 'error');
                     return;
                 }
-                if (!adminWarningAccessPin) {
-                    adminWarningAccessPin = await requestLeaveWarningPin();
-                    if (!adminWarningAccessPin) return;
+                const activeToken = getLeaveWarningSessionToken_();
+                if (!activeToken) {
+                    showToast('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่ด้วยบัญชี Administrator', 'error');
+                    return;
                 }
                 try {
                     const apiUrl = SERVER_API_URL || window.HRBT_CONFIG?.getGasUrl?.() || window.GAS_WEB_APP_URL || '/api/gas-proxy';
@@ -26794,7 +26858,7 @@ async function loadAdminEmployees() {
                         body: JSON.stringify({
                             "action": 'updateWarningAcknowledgment',
                             adminId: currentEmployeeId,
-                            adminPin: adminWarningAccessPin,
+                            sessionToken: activeToken,
                             recordId,
                             acknowledgedBy: acknowledgedBy.trim(),
                             acknowledgmentDate: getTodayDateString()
@@ -26803,7 +26867,6 @@ async function loadAdminEmployees() {
                         preferConfiguredProxy: true
                     });
                     if (result.status !== 'success') {
-                        if (result.code === 'INVALID_ADMIN_PIN') adminWarningAccessPin = '';
                         throw new Error(result.message || 'อัปเดตสถานะรับทราบไม่สำเร็จ');
                     }
                     showToast('บันทึกการรับทราบแล้ว', 'success');
