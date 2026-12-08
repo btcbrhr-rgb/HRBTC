@@ -9307,8 +9307,8 @@
                                         <th class="px-3 py-2.5">ตัดสินใจ</th>
                                     </tr>
                                 </thead>
-                                <tbody id="geofence-exceptions-body">
-                                    <tr><td colspan="6" class="px-3 py-8 text-center text-slate-400">เปิดเมนูนี้เพื่อโหลดคำขอที่รอตรวจ</td></tr>
+                                <tbody id="geofence-exceptions-body" aria-busy="true">
+                                    <tr><td colspan="6" class="px-3 py-8 text-center text-slate-400">กำลังเตรียมรายการคำขอที่รอตรวจ…</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -21300,6 +21300,12 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 //    หน่วง 300ms กันแย่งกับ switchAdminTab ของหน้าแรกที่เปิดอยู่
                 setTimeout(() => {
                     (async () => {
+                        try {
+                            if (hasAdminMenuPermission('geofence-exceptions') && typeof loadAttendanceGeofenceExceptions === 'function') {
+                                loadAttendanceGeofenceExceptions({ silent: true })
+                                    .catch(e => console.warn('[AdminPrefetch] loadAttendanceGeofenceExceptions error:', e));
+                            }
+                        } catch (e) { console.warn('[AdminPrefetch] loadAttendanceGeofenceExceptions error:', e); }
                         try { if (typeof fetchAdminEmployeeList === 'function') await fetchAdminEmployeeList(); } catch (e) { console.warn('[AdminPrefetch] fetchAdminEmployeeList error:', e); }
                         try { if (typeof loadAdminApprovals === 'function' && !adminApprovalsLoadedOnce) await loadAdminApprovals(); } catch (e) { console.warn('[AdminPrefetch] loadAdminApprovals error:', e); }
                         // loadAdminApprovals already loads the selected accounting cycle, including completed rows.
@@ -36086,46 +36092,72 @@ ${slip.textSample}
                 return labels[code] || code || 'ต้องตรวจสอบ';
             }
 
-            async function loadAttendanceGeofenceExceptions() {
+            let attendanceGeofenceExceptionsLoadedOnce = false;
+            let attendanceGeofenceExceptionsLoadPromise = null;
+
+            async function loadAttendanceGeofenceExceptions(options = {}) {
                 const tbody = document.getElementById('geofence-exceptions-body');
                 if (!tbody) return;
-                tbody.innerHTML = '<tr><td colspan="6" class="px-3 py-8 text-center text-slate-400">กำลังโหลดคำขอ…</td></tr>';
+                if (attendanceGeofenceExceptionsLoadPromise) return attendanceGeofenceExceptionsLoadPromise;
+                tbody.setAttribute('aria-busy', 'true');
+                if (!attendanceGeofenceExceptionsLoadedOnce) {
+                    tbody.innerHTML = '<tr><td colspan="6" class="px-3 py-8 text-center text-slate-400">กำลังโหลดคำขอ…</td></tr>';
+                }
+
+                const loadPromise = (async () => {
+                    try {
+                        const response = await attendanceGeofenceApi_('listAttendanceGeofenceExceptions');
+                        if (!response || response.status !== 'success' || !Array.isArray(response.data)) {
+                            throw new Error((response && response.message) || 'โหลดคำขอไม่สำเร็จ');
+                        }
+                        const badge = document.getElementById('admin-menu-geofence-exceptions-badge');
+                        if (badge) {
+                            const pendingCount = response.data.length;
+                            badge.textContent = pendingCount > 99 ? '99+' : String(pendingCount);
+                            badge.classList.toggle('hidden', pendingCount === 0);
+                            badge.setAttribute('aria-label', 'จำนวนคำขออนุมัติลงเวลานอกพื้นที่ที่รอตรวจ ' + pendingCount + ' รายการ');
+                        }
+                        if (!response.data.length) {
+                            tbody.innerHTML = '<tr><td colspan="6" class="px-3 py-8 text-center text-slate-400">ไม่มีคำขอที่รอตรวจสอบ</td></tr>';
+                            attendanceGeofenceExceptionsLoadedOnce = true;
+                            return;
+                        }
+                        tbody.innerHTML = response.data.map(item => {
+                            const attempted = new Date(item.attempted_at);
+                            const attemptedText = Number.isNaN(attempted.getTime()) ? '-' : attempted.toLocaleString('th-TH');
+                            const coords = item.gps_lat != null && item.gps_lng != null
+                                ? Number(item.gps_lat).toFixed(6) + ', ' + Number(item.gps_lng).toFixed(6)
+                                : 'ไม่มีพิกัด';
+                            const accuracy = item.gps_accuracy_m != null ? '±' + Number(item.gps_accuracy_m).toFixed(0) + ' ม.' : 'ไม่ทราบความแม่นยำ';
+                            const distance = item.distance_m != null ? Number(item.distance_m).toFixed(0) + ' ม. จากจุด/แนว' : '';
+                            return `<tr class="border-t border-slate-100 align-top">
+                                <td class="px-3 py-3"><div class="font-semibold text-slate-800">${escapeHtml(item.emp_id)}</div><div class="mt-1 text-[10px] text-slate-500">${escapeHtml(attemptedText)}</div></td>
+                                <td class="px-3 py-3 text-slate-700">${escapeHtml(item.project || 'ไม่ได้เลือก')}</td>
+                                <td class="px-3 py-3"><div class="font-semibold text-amber-700">${item.punch_type === 'OUT' ? 'ออกงาน' : 'เข้างาน'}</div><div class="mt-1 text-[10px] text-slate-500">${escapeHtml(geofenceExceptionReasonLabel_(item.geofence_result))}</div><div class="mt-1 text-[10px] text-slate-500">${escapeHtml(item.channel || '')}</div></td>
+                                <td class="px-3 py-3 text-[10px] leading-5 text-slate-600">${escapeHtml(coords)}<br>${escapeHtml(accuracy)}${distance ? '<br>' + escapeHtml(distance) : ''}</td>
+                                <td class="px-3 py-3"><div class="mb-1 max-w-[190px] text-[10px] text-slate-600">${escapeHtml(item.request_note || 'ไม่มีหมายเหตุจากผู้ขอ')}</div><input id="geofence-review-note-${Number(item.id)}" type="text" maxlength="500" aria-label="หมายเหตุผู้ตรวจคำขอ ${Number(item.id)}" placeholder="หมายเหตุผู้ตรวจ (ไม่บังคับ)" class="min-h-11 w-44 rounded-lg border border-slate-200 px-2 text-[10px] focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"></td>
+                                <td class="px-3 py-3"><div class="flex flex-col gap-1.5"><button type="button" onclick="reviewAttendanceGeofenceException(${Number(item.id)}, 'approve')" class="min-h-11 rounded-lg bg-emerald-600 px-3 text-[10px] font-bold text-white hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">อนุมัติ</button><button type="button" onclick="reviewAttendanceGeofenceException(${Number(item.id)}, 'reject')" class="min-h-11 rounded-lg border border-rose-200 bg-rose-50 px-3 text-[10px] font-bold text-rose-700 hover:bg-rose-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-600">ปฏิเสธ</button></div></td>
+                            </tr>`;
+                        }).join('');
+                        attendanceGeofenceExceptionsLoadedOnce = true;
+                    } catch (error) {
+                        if (!attendanceGeofenceExceptionsLoadedOnce) {
+                            tbody.innerHTML = `<tr><td colspan="6" class="px-3 py-8 text-center text-rose-600">${escapeHtml(error.message || 'โหลดคำขอไม่สำเร็จ')}</td></tr>`;
+                        }
+                        if (!options.silent) {
+                            showToast('โหลดคำขอตรวจสอบพื้นที่ไม่สำเร็จ: ' + (error.message || error), 'error');
+                        }
+                    } finally {
+                        tbody.setAttribute('aria-busy', 'false');
+                    }
+                })();
+                attendanceGeofenceExceptionsLoadPromise = loadPromise;
                 try {
-                    const response = await attendanceGeofenceApi_('listAttendanceGeofenceExceptions');
-                    if (!response || response.status !== 'success' || !Array.isArray(response.data)) {
-                        throw new Error((response && response.message) || 'โหลดคำขอไม่สำเร็จ');
+                    await loadPromise;
+                } finally {
+                    if (attendanceGeofenceExceptionsLoadPromise === loadPromise) {
+                        attendanceGeofenceExceptionsLoadPromise = null;
                     }
-                    const badge = document.getElementById('admin-menu-geofence-exceptions-badge');
-                    if (badge) {
-                        const pendingCount = response.data.length;
-                        badge.textContent = pendingCount > 99 ? '99+' : String(pendingCount);
-                        badge.classList.toggle('hidden', pendingCount === 0);
-                        badge.setAttribute('aria-label', 'จำนวนคำขออนุมัติลงเวลานอกพื้นที่ที่รอตรวจ ' + pendingCount + ' รายการ');
-                    }
-                    if (!response.data.length) {
-                        tbody.innerHTML = '<tr><td colspan="6" class="px-3 py-8 text-center text-slate-400">ไม่มีคำขอที่รอตรวจสอบ</td></tr>';
-                        return;
-                    }
-                    tbody.innerHTML = response.data.map(item => {
-                        const attempted = new Date(item.attempted_at);
-                        const attemptedText = Number.isNaN(attempted.getTime()) ? '-' : attempted.toLocaleString('th-TH');
-                        const coords = item.gps_lat != null && item.gps_lng != null
-                            ? Number(item.gps_lat).toFixed(6) + ', ' + Number(item.gps_lng).toFixed(6)
-                            : 'ไม่มีพิกัด';
-                        const accuracy = item.gps_accuracy_m != null ? '±' + Number(item.gps_accuracy_m).toFixed(0) + ' ม.' : 'ไม่ทราบความแม่นยำ';
-                        const distance = item.distance_m != null ? Number(item.distance_m).toFixed(0) + ' ม. จากจุด/แนว' : '';
-                        return `<tr class="border-t border-slate-100 align-top">
-                            <td class="px-3 py-3"><div class="font-semibold text-slate-800">${escapeHtml(item.emp_id)}</div><div class="mt-1 text-[10px] text-slate-500">${escapeHtml(attemptedText)}</div></td>
-                            <td class="px-3 py-3 text-slate-700">${escapeHtml(item.project || 'ไม่ได้เลือก')}</td>
-                            <td class="px-3 py-3"><div class="font-semibold text-amber-700">${item.punch_type === 'OUT' ? 'ออกงาน' : 'เข้างาน'}</div><div class="mt-1 text-[10px] text-slate-500">${escapeHtml(geofenceExceptionReasonLabel_(item.geofence_result))}</div><div class="mt-1 text-[10px] text-slate-500">${escapeHtml(item.channel || '')}</div></td>
-                            <td class="px-3 py-3 text-[10px] leading-5 text-slate-600">${escapeHtml(coords)}<br>${escapeHtml(accuracy)}${distance ? '<br>' + escapeHtml(distance) : ''}</td>
-                            <td class="px-3 py-3"><div class="mb-1 max-w-[190px] text-[10px] text-slate-600">${escapeHtml(item.request_note || 'ไม่มีหมายเหตุจากผู้ขอ')}</div><input id="geofence-review-note-${Number(item.id)}" type="text" maxlength="500" aria-label="หมายเหตุผู้ตรวจคำขอ ${Number(item.id)}" placeholder="หมายเหตุผู้ตรวจ (ไม่บังคับ)" class="min-h-11 w-44 rounded-lg border border-slate-200 px-2 text-[10px] focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"></td>
-                            <td class="px-3 py-3"><div class="flex flex-col gap-1.5"><button type="button" onclick="reviewAttendanceGeofenceException(${Number(item.id)}, 'approve')" class="min-h-11 rounded-lg bg-emerald-600 px-3 text-[10px] font-bold text-white hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">อนุมัติ</button><button type="button" onclick="reviewAttendanceGeofenceException(${Number(item.id)}, 'reject')" class="min-h-11 rounded-lg border border-rose-200 bg-rose-50 px-3 text-[10px] font-bold text-rose-700 hover:bg-rose-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-600">ปฏิเสธ</button></div></td>
-                        </tr>`;
-                    }).join('');
-                } catch (error) {
-                    tbody.innerHTML = `<tr><td colspan="6" class="px-3 py-8 text-center text-rose-600">${escapeHtml(error.message || 'โหลดคำขอไม่สำเร็จ')}</td></tr>`;
-                    showToast('โหลดคำขอตรวจสอบพื้นที่ไม่สำเร็จ: ' + (error.message || error), 'error');
                 }
             }
 
