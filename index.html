@@ -9297,6 +9297,9 @@
                                     <button onclick="switchSettingsTab('database')" data-tab="database" class="settings-tab-btn active">
                                         <i class="fa-solid fa-satellite-dish text-[10px]"></i> ข้อมูลระบบ & การเชื่อมต่อ
                                     </button>
+                                    <button onclick="switchSettingsTab('geofence')" data-tab="geofence" class="settings-tab-btn">
+                                        <i class="fa-solid fa-map-location-dot text-[10px]"></i> พื้นที่ลงเวลา
+                                    </button>
                                     <button onclick="switchSettingsTab('company')" data-tab="company" class="settings-tab-btn">
                                         <i class="fa-solid fa-building text-[10px]"></i> ข้อมูลบริษัท
                                     </button>
@@ -9371,6 +9374,117 @@
                             </div>
 
                             <div class="settings-editor-panels">
+
+                    <!-- TAB: พื้นที่ลงเวลา -->
+                    <div class="settings-tab-content hidden" data-tab="geofence">
+                        <div class="space-y-4">
+                            <div class="rounded-2xl border border-cyan-200 bg-cyan-50/60 p-4">
+                                <div class="flex items-start gap-3">
+                                    <i class="fa-solid fa-circle-info mt-0.5 text-cyan-700" aria-hidden="true"></i>
+                                    <div class="space-y-1">
+                                        <p class="text-xs font-bold text-slate-800">ตั้งค่าพื้นที่ตามโครงการที่เลือกตอนลงเวลา</p>
+                                        <p class="text-[11px] leading-5 text-slate-600">Point ใช้จุดกลางและรัศมี · Corridor ใช้แนวเส้นทางและความกว้าง พนักงานที่อยู่นอกพื้นที่หรือ GPS ไม่พร้อมจะส่งคำขอให้ผู้ดูแลตรวจสอบ โดยยังไม่บันทึกเป็นเวลาเข้างาน/ออกงาน</p>
+                                        <p class="text-[10px] leading-4 text-slate-500">แผนที่ใช้ฟรีจาก OpenStreetMap ตามนโยบายการใช้งาน; ไม่มีบริการค้นหาที่อยู่หรือนำทาง และแผนที่อาจไม่พร้อมใช้งานชั่วคราว</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)] gap-4 items-start">
+                                <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3" aria-labelledby="geofence-map-heading">
+                                    <div class="flex flex-wrap items-end gap-3">
+                                        <div class="min-w-[220px] flex-1 space-y-1">
+                                            <label for="geofence-project-select" class="text-[11px] font-bold text-slate-700">โครงการ/ไซต์</label>
+                                            <select id="geofence-project-select" class="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                                <option value="">กำลังโหลดโครงการ…</option>
+                                            </select>
+                                        </div>
+                                        <button type="button" onclick="loadAttendanceGeofenceSettings(true)" class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                            <i class="fa-solid fa-rotate" aria-hidden="true"></i> โหลดใหม่
+                                        </button>
+                                    </div>
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div class="space-y-1">
+                                            <label for="geofence-shape-type" class="text-[11px] font-bold text-slate-700">รูปแบบพื้นที่</label>
+                                            <select id="geofence-shape-type" class="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                                <option value="point">แบบจุด (Point Geofence)</option>
+                                                <option value="corridor">แบบแนวเส้นทาง (Corridor Geofence)</option>
+                                            </select>
+                                        </div>
+                                        <div class="flex items-end">
+                                            <label class="inline-flex min-h-11 items-center gap-2 text-xs font-semibold text-slate-700">
+                                                <input id="geofence-policy-active" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-cyan-700 focus:ring-cyan-600">
+                                                เปิดตรวจพื้นที่สำหรับโครงการนี้
+                                            </label>
+                                        </div>
+                                    </div>
+                                    <h3 id="geofence-map-heading" class="text-xs font-bold text-slate-800">กำหนดขอบเขตบนแผนที่</h3>
+                                    <div id="geofence-map" class="h-[340px] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100 sm:h-[440px]" role="application" aria-label="แผนที่กำหนดพื้นที่ลงเวลา"></div>
+                                    <p class="text-[10px] leading-4 text-slate-500">Point: แตะแผนที่เพื่อวางจุดกลาง · Corridor: แตะแผนที่เพื่อเพิ่มจุดแนวเส้นทางอย่างน้อย 2 จุด</p>
+                                    <div class="flex flex-wrap gap-2">
+                                        <button type="button" onclick="undoAttendanceGeofencePoint()" class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                            <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> ย้อนจุดล่าสุด
+                                        </button>
+                                        <button type="button" onclick="clearAttendanceGeofenceShape()" class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-600">
+                                            <i class="fa-solid fa-eraser" aria-hidden="true"></i> ล้างขอบเขต
+                                        </button>
+                                    </div>
+                                </section>
+
+                                <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3" aria-labelledby="geofence-policy-heading">
+                                    <h3 id="geofence-policy-heading" class="text-xs font-bold text-slate-800">ขนาดพื้นที่และความแม่นยำ GPS</h3>
+                                    <div id="geofence-radius-wrap" class="space-y-1">
+                                        <label for="geofence-radius-m" class="text-[11px] font-semibold text-slate-700">รัศมีจากจุดกลาง (เมตร)</label>
+                                        <input id="geofence-radius-m" type="number" min="10" max="5000" step="1" value="100" class="min-h-11 w-full rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                    </div>
+                                    <div id="geofence-width-wrap" class="hidden space-y-1">
+                                        <label for="geofence-width-m" class="text-[11px] font-semibold text-slate-700">ความกว้างพื้นที่รอบแนวเส้นทาง (เมตร)</label>
+                                        <input id="geofence-width-m" type="number" min="10" max="5000" step="1" value="100" class="min-h-11 w-full rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                    </div>
+                                    <div class="space-y-1">
+                                        <label for="geofence-accuracy-m" class="text-[11px] font-semibold text-slate-700">GPS คลาดเคลื่อนได้ไม่เกิน (เมตร)</label>
+                                        <input id="geofence-accuracy-m" type="number" min="1" max="500" step="1" value="100" class="min-h-11 w-full rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                        <p class="text-[10px] leading-4 text-slate-500">ค่าเริ่มต้น 100 เมตร; GPS ที่ไม่แม่นพอจะส่งคำขอให้ตรวจสอบแทนการบันทึกเวลาโดยอัตโนมัติ</p>
+                                    </div>
+                                    <div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
+                                        ยังไม่ได้เปิดใช้กฎของโครงการที่ยังไม่มีขอบเขตที่บันทึกและเปิดใช้งาน พิกัด GPS เป็นหลักฐานประกอบ ไม่ใช่การป้องกันการปลอมตำแหน่งแบบสมบูรณ์
+                                    </div>
+                                    <button type="button" id="geofence-save-button" onclick="saveAttendanceGeofencePolicy()" class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-deep to-brand-teal px-4 text-xs font-bold text-white shadow-md hover:brightness-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                        <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> บันทึกพื้นที่โครงการนี้
+                                    </button>
+                                    <p id="geofence-policy-status" class="min-h-5 text-[11px] text-slate-500" role="status" aria-live="polite"></p>
+                                </section>
+                            </div>
+
+                            <section class="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden" aria-labelledby="geofence-exceptions-heading">
+                                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+                                    <div>
+                                        <h3 id="geofence-exceptions-heading" class="text-xs font-bold text-slate-800">คำขอลงเวลานอกพื้นที่</h3>
+                                        <p class="mt-1 text-[10px] text-slate-500">รายการที่อนุมัติแล้วจึงจะเข้าสู่การประมวลผลเวลาและ Payroll</p>
+                                    </div>
+                                    <button type="button" onclick="loadAttendanceGeofenceExceptions()" class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                        <i class="fa-solid fa-rotate" aria-hidden="true"></i> รีเฟรชคำขอ
+                                    </button>
+                                </div>
+                                <div class="overflow-x-auto">
+                                    <table class="w-full min-w-[820px] text-left text-xs">
+                                        <thead class="bg-slate-50 text-[10px] text-slate-500">
+                                            <tr>
+                                                <th class="px-3 py-2.5">เวลา / พนักงาน</th>
+                                                <th class="px-3 py-2.5">โครงการ</th>
+                                                <th class="px-3 py-2.5">รายการ</th>
+                                                <th class="px-3 py-2.5">GPS / ระยะจากแนว</th>
+                                                <th class="px-3 py-2.5">หมายเหตุผู้ตรวจ</th>
+                                                <th class="px-3 py-2.5">ตัดสินใจ</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="geofence-exceptions-body">
+                                            <tr><td colspan="6" class="px-3 py-8 text-center text-slate-400">สลับมาแท็บนี้เพื่อโหลดคำขอ</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </section>
+                        </div>
+                    </div>
 
                     <!-- ═══ TAB: ฐานข้อมูล ═══ -->
                     <div class="settings-tab-content" data-tab="database">
@@ -12867,7 +12981,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
             let activePage = "home";
             let deepLinkTargetPage = null; // เก็บหน้าเป้าหมายจาก Deep Link (LINE Flex Message)
-            let currentGpsLocation = { lat: "", lng: "" };
+            let currentGpsLocation = { lat: "", lng: "", accuracy: "" };
             let streamRef = null;
             let cameraMode = "user";
             let leaveAttachmentBase64 = "";
@@ -20415,6 +20529,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
             function requestGpsPosition() {
                 const display = document.getElementById("gps-coords");
                 const icon = document.getElementById("gps-status-icon");
+                currentGpsLocation = { lat: "", lng: "", accuracy: "" };
 
                 if (!navigator.geolocation) {
                     display.textContent = "เบราว์เซอร์นี้ไม่รองรับระบบ GPS Location";
@@ -20428,14 +20543,14 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     (pos) => {
                         currentGpsLocation.lat = pos.coords.latitude.toFixed(6);
                         currentGpsLocation.lng = pos.coords.longitude.toFixed(6);
-                        display.textContent = `ละติจูด: ${currentGpsLocation.lat} | ลองจิจูด: ${currentGpsLocation.lng}`;
+                        currentGpsLocation.accuracy = Number(pos.coords.accuracy).toFixed(1);
+                        display.textContent = `ละติจูด: ${currentGpsLocation.lat} | ลองจิจูด: ${currentGpsLocation.lng} | คลาดเคลื่อน ±${currentGpsLocation.accuracy} ม.`;
                         icon.innerHTML = '<i class="fa-solid fa-location-dot text-emerald-500"></i>';
                     },
                     (err) => {
                         console.warn("Geolocation error: " + err.message);
-                        currentGpsLocation.lat = "14.9912";
-                        currentGpsLocation.lng = "103.1008";
-                        display.textContent = "ใช้พิกัดมาตรฐานบริษัท (บุรีรัมย์): 14.9912, 103.1008";
+                        currentGpsLocation = { lat: "", lng: "", accuracy: "" };
+                        display.textContent = "ไม่สามารถอ่าน GPS ได้ — หากโครงการเปิดตรวจพื้นที่ ระบบจะส่งคำขอให้ผู้ดูแลตรวจสอบ";
                         icon.innerHTML = '<i class="fa-solid fa-circle-exclamation text-amber-500"></i>';
                     },
                     { enableHighAccuracy: true, timeout: 8000 }
@@ -20559,8 +20674,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         time: timeStr,
                         date: dateStr,
                         project: project,
-                        lat: currentGpsLocation.lat || "14.9912",
-                        lng: currentGpsLocation.lng || "103.1008",
+                        lat: currentGpsLocation.lat,
+                        lng: currentGpsLocation.lng,
+                        gpsAccuracyM: currentGpsLocation.accuracy,
                         photo: photoBase64,
                         late: lateMin
                     };
@@ -20575,7 +20691,13 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         body: JSON.stringify(payload)
                     });
 
-                    if (res.status === "success") {
+                    if (isAttendanceGeofencePending_(res)) {
+                        showToast(res.message || "ส่งคำขอตรวจสอบพื้นที่แล้ว — ยังไม่มีการบันทึกเวลา", "warning");
+                        preview.classList.add("hidden");
+                        document.getElementById("video-feed").classList.remove("hidden");
+                        loadAllData();
+                        navigateTo("home");
+                    } else if (res.status === "success") {
                         showToast(`🎉 ${res.message}`, "success");
                         preview.classList.add("hidden");
                         document.getElementById("video-feed").classList.remove("hidden");
@@ -34940,6 +35062,14 @@ ${slip.textSample}
 
             // ═══ Settings Tab System ═══
             let currentSettingsTab = 'database';
+            let attendanceGeofenceMap = null;
+            let attendanceGeofenceLayers = null;
+            let attendanceGeofenceCenter = null;
+            let attendanceGeofencePath = [];
+            let attendanceGeofencePolicies = [];
+            let attendanceGeofenceLoaded = false;
+            let attendanceGeofenceLoadPromise = null;
+            let attendanceLeafletPromise = null;
 
             const SETTINGS_SECTION_GUIDES = {
                 database: {
@@ -34960,6 +35090,27 @@ ${slip.textSample}
                     notes: [
                         'ห้ามใส่ Service Role Key หรือข้อมูลลับลงใน config.js หรือช่องที่ส่งไปให้พนักงานเห็น',
                         'กุญแจลับของ Web Push ถูกจัดเก็บในตารางลับฝั่งหลังบ้านที่ล็อกสิทธิ์ไว้ให้เฉพาะระบบส่งเท่านั้น'
+                    ]
+                },
+                geofence: {
+                    title: 'พื้นที่ลงเวลา',
+                    intro: 'กำหนดขอบเขตตามโครงการที่พนักงานเลือกในหน้าลงเวลา และตรวจคำขอที่อยู่นอกพื้นที่',
+                    steps: [
+                        'เลือกโครงการที่ตรงกับตัวเลือกในหน้าลงเวลา แล้วเลือก Point หรือ Corridor',
+                        'Point: แตะแผนที่เพื่อวางจุดกลางและกำหนดรัศมี; Corridor: แตะแผนที่เพิ่มแนวเส้นทางอย่างน้อย 2 จุดและกำหนดความกว้าง',
+                        'ตั้งค่า GPS คลาดเคลื่อนสูงสุด แล้วเลือกเปิดตรวจพื้นที่ก่อนกดบันทึก',
+                        'ตรวจคำขอนอกพื้นที่ด้านล่าง; เวลาจะเข้าสู่ระบบและคำนวณ Payroll หลังอนุมัติเท่านั้น'
+                    ],
+                    sources: [
+                        'จุดและแนวเส้นทางจากสถานที่ทำงานจริงที่ HR/ผู้ดูแลยืนยัน',
+                        'รายชื่อโครงการจากตาราง projects เดิมที่ระบบใช้ในหน้าลงเวลา',
+                        'แผนที่ OpenStreetMap แสดงแหล่งที่มาใต้แผนที่ และไม่ใช้ API ค้นหาหรือนำทางแบบเสียเงิน'
+                    ],
+                    notes: [
+                        'นโยบายผูกกับโครงการที่เลือก พนักงานยังเลือกโครงการจากรายการเดิมได้',
+                        'GPS อาจคลาดเคลื่อนหรือถูกปลอมแปลงได้; ใช้เป็นหลักฐานประกอบและตรวจคำขอผิดปกติ ไม่ใช่การติดตามต่อเนื่อง',
+                        'โครงการที่ยังไม่มีนโยบายเปิดใช้จะคงพฤติกรรมเดิม; ทดสอบไซต์และขอบเขตก่อนเปิดใช้งานจริง',
+                        'คำขอที่ยังรอตรวจสอบหรือถูกปฏิเสธจะไม่ถูกนำไปคำนวณเวลา/Payroll'
                     ]
                 },
                 company: {
@@ -35308,6 +35459,373 @@ ${slip.textSample}
 
             orderDatabaseSettingsCards();
 
+            function attendanceGeofenceApi_(action, fields) {
+                const token = (typeof sessionToken !== 'undefined' && sessionToken)
+                    ? sessionToken
+                    : (sessionStorage.getItem('hrbtc_session_token') || '');
+                if (!currentEmployeeId || !token) {
+                    throw new Error('เซสชันผู้ดูแลหมดอายุ กรุณาเข้าสู่ระบบใหม่');
+                }
+                return fetchWithTimeout(SERVER_API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify(Object.assign({
+                        action,
+                        adminId: currentEmployeeId,
+                        sessionToken: token
+                    }, fields || {}))
+                });
+            }
+
+            function loadAttendanceLeaflet_() {
+                if (window.L) return Promise.resolve(window.L);
+                if (attendanceLeafletPromise) return attendanceLeafletPromise;
+                attendanceLeafletPromise = new Promise((resolve, reject) => {
+                    let css = document.getElementById('attendance-leaflet-css');
+                    if (!css) {
+                        css = document.createElement('link');
+                        css.id = 'attendance-leaflet-css';
+                        css.rel = 'stylesheet';
+                        css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+                        document.head.appendChild(css);
+                    }
+                    const script = document.createElement('script');
+                    script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+                    script.onload = () => window.L ? resolve(window.L) : reject(new Error('โหลดไลบรารีแผนที่ไม่สำเร็จ'));
+                    script.onerror = () => reject(new Error('เชื่อมต่อไลบรารีแผนที่ไม่สำเร็จ'));
+                    document.head.appendChild(script);
+                }).catch((error) => {
+                    attendanceLeafletPromise = null;
+                    throw error;
+                });
+                return attendanceLeafletPromise;
+            }
+
+            async function initAttendanceGeofenceMap_() {
+                const leaflet = await loadAttendanceLeaflet_();
+                const container = document.getElementById('geofence-map');
+                if (!container) return;
+                if (!attendanceGeofenceMap) {
+                    attendanceGeofenceMap = leaflet.map(container, { keyboard: true }).setView([15.87, 100.99], 5);
+                    leaflet.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        maxZoom: 19,
+                        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>'
+                    }).addTo(attendanceGeofenceMap);
+                    attendanceGeofenceLayers = leaflet.layerGroup().addTo(attendanceGeofenceMap);
+                    attendanceGeofenceMap.on('click', (event) => {
+                        const shapeType = document.getElementById('geofence-shape-type').value;
+                        if (shapeType === 'point') {
+                            attendanceGeofenceCenter = [event.latlng.lat, event.latlng.lng];
+                        } else {
+                            attendanceGeofencePath.push([event.latlng.lat, event.latlng.lng]);
+                        }
+                        renderAttendanceGeofenceShape_();
+                    });
+                    attendanceGeofenceMap.on('zoomend', renderAttendanceGeofenceShape_);
+                    document.getElementById('geofence-shape-type').addEventListener('change', () => {
+                        updateAttendanceGeofenceShapeControls_();
+                        renderAttendanceGeofenceShape_();
+                    });
+                }
+                attendanceGeofenceMap.invalidateSize();
+                renderAttendanceGeofenceShape_();
+                return leaflet;
+            }
+
+            function updateAttendanceGeofenceShapeControls_() {
+                const shapeType = document.getElementById('geofence-shape-type').value;
+                document.getElementById('geofence-radius-wrap').classList.toggle('hidden', shapeType !== 'point');
+                document.getElementById('geofence-width-wrap').classList.toggle('hidden', shapeType !== 'corridor');
+            }
+
+            function renderAttendanceGeofenceShape_() {
+                if (!attendanceGeofenceMap || !attendanceGeofenceLayers || !window.L) return;
+                attendanceGeofenceLayers.clearLayers();
+                const shapeType = document.getElementById('geofence-shape-type').value;
+                if (shapeType === 'point' && attendanceGeofenceCenter) {
+                    const center = attendanceGeofenceCenter;
+                    const marker = window.L.marker(center, { draggable: true, keyboard: true, title: 'จุดกลางพื้นที่ลงเวลา' });
+                    marker.on('dragend', (event) => {
+                        const moved = event.target.getLatLng();
+                        attendanceGeofenceCenter = [moved.lat, moved.lng];
+                        renderAttendanceGeofenceShape_();
+                    });
+                    attendanceGeofenceLayers.addLayer(marker);
+                    attendanceGeofenceLayers.addLayer(window.L.circle(center, {
+                        radius: Math.max(10, Number(document.getElementById('geofence-radius-m').value) || 100),
+                        color: '#0891b2',
+                        fillColor: '#22d3ee',
+                        fillOpacity: 0.18,
+                        weight: 2
+                    }));
+                } else if (shapeType === 'corridor' && attendanceGeofencePath.length) {
+                    const path = attendanceGeofencePath;
+                    const widthM = Math.max(10, Number(document.getElementById('geofence-width-m').value) || 100);
+                    path.forEach((point, index) => {
+                        attendanceGeofenceLayers.addLayer(window.L.circleMarker(point, {
+                            radius: 5,
+                            color: '#0e7490',
+                            fillColor: '#67e8f9',
+                            fillOpacity: 0.9,
+                            weight: 2,
+                            title: 'จุดแนวเส้นทาง ' + (index + 1)
+                        }));
+                    });
+                    if (path.length > 1) {
+                        const metersPerPixel = Math.max(0.1, 156543.03392 *
+                            Math.cos(path[0][0] * Math.PI / 180) / Math.pow(2, attendanceGeofenceMap.getZoom()));
+                        const visualWidth = Math.max(4, Math.min(120, widthM / metersPerPixel));
+                        attendanceGeofenceLayers.addLayer(window.L.polyline(path, {
+                            color: '#0891b2',
+                            weight: visualWidth,
+                            opacity: 0.2,
+                            lineCap: 'round',
+                            lineJoin: 'round'
+                        }));
+                        attendanceGeofenceLayers.addLayer(window.L.polyline(path, {
+                            color: '#0e7490',
+                            weight: 3,
+                            opacity: 0.95
+                        }));
+                    }
+                }
+            }
+
+            function zoomToAttendanceGeofenceShape_() {
+                if (!attendanceGeofenceMap || !window.L) return;
+                if (document.getElementById('geofence-shape-type').value === 'point' && attendanceGeofenceCenter) {
+                    attendanceGeofenceMap.setView(attendanceGeofenceCenter, 16);
+                } else if (attendanceGeofencePath.length) {
+                    const bounds = window.L.latLngBounds(attendanceGeofencePath);
+                    if (bounds.isValid()) attendanceGeofenceMap.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 });
+                }
+            }
+
+            function clearAttendanceGeofenceShape() {
+                attendanceGeofenceCenter = null;
+                attendanceGeofencePath = [];
+                renderAttendanceGeofenceShape_();
+            }
+
+            function undoAttendanceGeofencePoint() {
+                if (document.getElementById('geofence-shape-type').value === 'point') {
+                    attendanceGeofenceCenter = null;
+                } else {
+                    attendanceGeofencePath.pop();
+                }
+                renderAttendanceGeofenceShape_();
+            }
+
+            function renderAttendanceGeofencePolicy_(project) {
+                const policy = attendanceGeofencePolicies.find(item => item.project === project);
+                const shapeType = document.getElementById('geofence-shape-type');
+                const status = document.getElementById('geofence-policy-status');
+                const enabled = document.getElementById('geofence-policy-active');
+                attendanceGeofenceCenter = null;
+                attendanceGeofencePath = [];
+                if (!policy) {
+                    shapeType.value = 'point';
+                    document.getElementById('geofence-radius-m').value = '100';
+                    document.getElementById('geofence-width-m').value = '100';
+                    document.getElementById('geofence-accuracy-m').value = '100';
+                    enabled.checked = false;
+                    status.textContent = 'ยังไม่มีการกำหนดพื้นที่สำหรับโครงการนี้';
+                } else {
+                    shapeType.value = policy.shape_type;
+                    document.getElementById('geofence-radius-m').value = policy.radius_m || 100;
+                    document.getElementById('geofence-width-m').value = policy.corridor_width_m || 100;
+                    document.getElementById('geofence-accuracy-m').value = policy.max_accuracy_m || 100;
+                    enabled.checked = policy.is_active === true;
+                    if (policy.shape_type === 'point') {
+                        const lat = Number(policy.center_lat);
+                        const lng = Number(policy.center_lng);
+                        if (Number.isFinite(lat) && Number.isFinite(lng)) attendanceGeofenceCenter = [lat, lng];
+                    } else {
+                        let path = policy.corridor_path;
+                        if (typeof path === 'string') {
+                            try { path = JSON.parse(path); } catch (e) { path = []; }
+                        }
+                        if (Array.isArray(path)) {
+                            attendanceGeofencePath = path
+                                .filter(point => Array.isArray(point) && point.length >= 2)
+                                .map(point => [Number(point[0]), Number(point[1])])
+                                .filter(point => Number.isFinite(point[0]) && Number.isFinite(point[1]));
+                        }
+                    }
+                    status.textContent = policy.is_active
+                        ? 'เปิดตรวจพื้นที่อยู่ · ' + (policy.shape_type === 'point' ? 'Point Geofence' : 'Corridor Geofence')
+                        : 'บันทึกพื้นที่แล้ว แต่ยังปิดการตรวจสำหรับโครงการนี้';
+                }
+                updateAttendanceGeofenceShapeControls_();
+                renderAttendanceGeofenceShape_();
+                zoomToAttendanceGeofenceShape_();
+            }
+
+            async function loadAttendanceGeofenceSettings(force) {
+                if (attendanceGeofenceLoadPromise) return attendanceGeofenceLoadPromise;
+                if (attendanceGeofenceLoaded && !force) {
+                    await initAttendanceGeofenceMap_();
+                    return;
+                }
+                attendanceGeofenceLoadPromise = (async () => {
+                    const status = document.getElementById('geofence-policy-status');
+                    if (status) status.textContent = 'กำลังโหลดโครงการและพื้นที่…';
+                    try {
+                        const response = await attendanceGeofenceApi_('getAttendanceGeofenceSettings');
+                        if (!response || response.status !== 'success' || !response.data) {
+                            throw new Error((response && response.message) || 'โหลดการตั้งค่าพื้นที่ไม่สำเร็จ');
+                        }
+                        const projectSelect = document.getElementById('geofence-project-select');
+                        const previousProject = projectSelect.value;
+                        const projects = Array.isArray(response.data.projects) ? response.data.projects : [];
+                        attendanceGeofencePolicies = Array.isArray(response.data.policies) ? response.data.policies : [];
+                        projectSelect.innerHTML = projects.length
+                            ? projects.map(project => `<option value="${escapeHtml(project)}">${escapeHtml(project)}</option>`).join('')
+                            : '<option value="">ไม่พบโครงการ</option>';
+                        if (projects.indexOf(previousProject) >= 0) projectSelect.value = previousProject;
+                        else if (projects.length) projectSelect.value = projects[0];
+                        if (!projectSelect.dataset.geofenceBound) {
+                            projectSelect.addEventListener('change', () => renderAttendanceGeofencePolicy_(projectSelect.value));
+                            projectSelect.dataset.geofenceBound = 'true';
+                        }
+                        await initAttendanceGeofenceMap_();
+                        if (projects.length) renderAttendanceGeofencePolicy_(projectSelect.value);
+                        else if (status) status.textContent = 'ยังไม่มีโครงการในระบบ จึงยังตั้งค่าพื้นที่ไม่ได้';
+                        attendanceGeofenceLoaded = true;
+                        await loadAttendanceGeofenceExceptions();
+                    } catch (error) {
+                        if (status) status.textContent = error.message || 'โหลดการตั้งค่าพื้นที่ไม่สำเร็จ';
+                        showToast('โหลดการตั้งค่าพื้นที่ไม่สำเร็จ: ' + (error.message || error), 'error');
+                    } finally {
+                        attendanceGeofenceLoadPromise = null;
+                    }
+                })();
+                return attendanceGeofenceLoadPromise;
+            }
+
+            async function saveAttendanceGeofencePolicy() {
+                const project = document.getElementById('geofence-project-select').value;
+                const shapeType = document.getElementById('geofence-shape-type').value;
+                const status = document.getElementById('geofence-policy-status');
+                if (!project) {
+                    showToast('กรุณาเลือกโครงการก่อนบันทึกพื้นที่', 'warning');
+                    return;
+                }
+                if (shapeType === 'point' && !attendanceGeofenceCenter) {
+                    showToast('แตะแผนที่เพื่อกำหนดจุดกลางก่อนบันทึก', 'warning');
+                    return;
+                }
+                if (shapeType === 'corridor' && attendanceGeofencePath.length < 2) {
+                    showToast('แตะแผนที่เพิ่มแนวเส้นทางอย่างน้อย 2 จุดก่อนบันทึก', 'warning');
+                    return;
+                }
+                const button = document.getElementById('geofence-save-button');
+                button.disabled = true;
+                status.textContent = 'กำลังบันทึกพื้นที่…';
+                try {
+                    const fields = {
+                        project,
+                        shapeType,
+                        isActive: document.getElementById('geofence-policy-active').checked,
+                        maxAccuracyM: Number(document.getElementById('geofence-accuracy-m').value)
+                    };
+                    if (shapeType === 'point') {
+                        fields.centerLat = attendanceGeofenceCenter[0];
+                        fields.centerLng = attendanceGeofenceCenter[1];
+                        fields.radiusM = Number(document.getElementById('geofence-radius-m').value);
+                    } else {
+                        fields.corridorPath = attendanceGeofencePath;
+                        fields.corridorWidthM = Number(document.getElementById('geofence-width-m').value);
+                    }
+                    const response = await attendanceGeofenceApi_('saveAttendanceGeofencePolicy', fields);
+                    if (!response || response.status !== 'success') {
+                        throw new Error((response && response.message) || 'บันทึกพื้นที่ไม่สำเร็จ');
+                    }
+                    attendanceGeofencePolicies = attendanceGeofencePolicies.filter(item => item.project !== project);
+                    if (response.data) attendanceGeofencePolicies.push(response.data);
+                    attendanceGeofenceLoaded = true;
+                    renderAttendanceGeofencePolicy_(project);
+                    showToast('บันทึกพื้นที่ของโครงการเรียบร้อยแล้ว', 'success');
+                } catch (error) {
+                    status.textContent = error.message || 'บันทึกพื้นที่ไม่สำเร็จ';
+                    showToast('บันทึกพื้นที่ไม่สำเร็จ: ' + (error.message || error), 'error');
+                } finally {
+                    button.disabled = false;
+                }
+            }
+
+            function geofenceExceptionReasonLabel_(code) {
+                const labels = {
+                    outside_point: 'อยู่นอกรัศมีจุด',
+                    outside_corridor: 'อยู่นอกแนวเส้นทาง',
+                    no_gps: 'ไม่มีพิกัด GPS',
+                    accuracy_unavailable: 'ไม่มีค่าความแม่นยำ GPS',
+                    low_accuracy: 'GPS คลาดเคลื่อนเกินกำหนด',
+                    project_not_selected: 'ไม่ได้เลือกโครงการ'
+                };
+                return labels[code] || code || 'ต้องตรวจสอบ';
+            }
+
+            async function loadAttendanceGeofenceExceptions() {
+                const tbody = document.getElementById('geofence-exceptions-body');
+                if (!tbody) return;
+                tbody.innerHTML = '<tr><td colspan="6" class="px-3 py-8 text-center text-slate-400">กำลังโหลดคำขอ…</td></tr>';
+                try {
+                    const response = await attendanceGeofenceApi_('listAttendanceGeofenceExceptions');
+                    if (!response || response.status !== 'success' || !Array.isArray(response.data)) {
+                        throw new Error((response && response.message) || 'โหลดคำขอไม่สำเร็จ');
+                    }
+                    if (!response.data.length) {
+                        tbody.innerHTML = '<tr><td colspan="6" class="px-3 py-8 text-center text-slate-400">ไม่มีคำขอที่รอตรวจสอบ</td></tr>';
+                        return;
+                    }
+                    tbody.innerHTML = response.data.map(item => {
+                        const attempted = new Date(item.attempted_at);
+                        const attemptedText = Number.isNaN(attempted.getTime()) ? '-' : attempted.toLocaleString('th-TH');
+                        const coords = item.gps_lat != null && item.gps_lng != null
+                            ? Number(item.gps_lat).toFixed(6) + ', ' + Number(item.gps_lng).toFixed(6)
+                            : 'ไม่มีพิกัด';
+                        const accuracy = item.gps_accuracy_m != null ? '±' + Number(item.gps_accuracy_m).toFixed(0) + ' ม.' : 'ไม่ทราบความแม่นยำ';
+                        const distance = item.distance_m != null ? Number(item.distance_m).toFixed(0) + ' ม. จากจุด/แนว' : '';
+                        return `<tr class="border-t border-slate-100 align-top">
+                            <td class="px-3 py-3"><div class="font-semibold text-slate-800">${escapeHtml(item.emp_id)}</div><div class="mt-1 text-[10px] text-slate-500">${escapeHtml(attemptedText)}</div></td>
+                            <td class="px-3 py-3 text-slate-700">${escapeHtml(item.project || 'ไม่ได้เลือก')}</td>
+                            <td class="px-3 py-3"><div class="font-semibold text-amber-700">${item.punch_type === 'OUT' ? 'ออกงาน' : 'เข้างาน'}</div><div class="mt-1 text-[10px] text-slate-500">${escapeHtml(geofenceExceptionReasonLabel_(item.geofence_result))}</div><div class="mt-1 text-[10px] text-slate-500">${escapeHtml(item.channel || '')}</div></td>
+                            <td class="px-3 py-3 text-[10px] leading-5 text-slate-600">${escapeHtml(coords)}<br>${escapeHtml(accuracy)}${distance ? '<br>' + escapeHtml(distance) : ''}</td>
+                            <td class="px-3 py-3"><div class="mb-1 max-w-[190px] text-[10px] text-slate-600">${escapeHtml(item.request_note || 'ไม่มีหมายเหตุจากผู้ขอ')}</div><input id="geofence-review-note-${Number(item.id)}" type="text" maxlength="500" aria-label="หมายเหตุผู้ตรวจคำขอ ${Number(item.id)}" placeholder="หมายเหตุผู้ตรวจ (ไม่บังคับ)" class="min-h-11 w-44 rounded-lg border border-slate-200 px-2 text-[10px] focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"></td>
+                            <td class="px-3 py-3"><div class="flex flex-col gap-1.5"><button type="button" onclick="reviewAttendanceGeofenceException(${Number(item.id)}, 'approve')" class="min-h-11 rounded-lg bg-emerald-600 px-3 text-[10px] font-bold text-white hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">อนุมัติ</button><button type="button" onclick="reviewAttendanceGeofenceException(${Number(item.id)}, 'reject')" class="min-h-11 rounded-lg border border-rose-200 bg-rose-50 px-3 text-[10px] font-bold text-rose-700 hover:bg-rose-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-600">ปฏิเสธ</button></div></td>
+                        </tr>`;
+                    }).join('');
+                } catch (error) {
+                    tbody.innerHTML = `<tr><td colspan="6" class="px-3 py-8 text-center text-rose-600">${escapeHtml(error.message || 'โหลดคำขอไม่สำเร็จ')}</td></tr>`;
+                    showToast('โหลดคำขอตรวจสอบพื้นที่ไม่สำเร็จ: ' + (error.message || error), 'error');
+                }
+            }
+
+            async function reviewAttendanceGeofenceException(exceptionId, decision) {
+                const label = decision === 'approve' ? 'อนุมัติคำขอและบันทึกเวลา' : 'ปฏิเสธคำขอ';
+                if (!window.confirm('ยืนยัน' + label + ' #' + exceptionId + ' หรือไม่?')) return;
+                const noteInput = document.getElementById('geofence-review-note-' + exceptionId);
+                try {
+                    const response = await attendanceGeofenceApi_('reviewAttendanceGeofenceException', {
+                        exceptionId,
+                        decision,
+                        reviewNote: noteInput ? noteInput.value : ''
+                    });
+                    if (!response || response.status !== 'success') {
+                        throw new Error((response && response.message) || label + 'ไม่สำเร็จ');
+                    }
+                    showToast(response.message || label + 'เรียบร้อยแล้ว', 'success');
+                    await loadAttendanceGeofenceExceptions();
+                    if (decision === 'approve') {
+                        if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
+                        if (typeof loadAdminApprovals === 'function') loadAdminApprovals();
+                    }
+                } catch (error) {
+                    showToast(label + 'ไม่สำเร็จ: ' + (error.message || error), 'error');
+                }
+            }
+
             function switchSettingsTab(tabName) {
                 currentSettingsTab = tabName;
                 // Update tab buttons
@@ -35329,6 +35847,7 @@ ${slip.textSample}
                 // 🏷️ ตั้งค่าหัวเรื่องส่วนที่เลือก (สไตล์อนุมัติใบลางาน: icon + title + desc)
                 const SETTINGS_SECTION_META = {
                     'database':      ['fa-satellite-dish', 'ข้อมูลระบบ & การเชื่อมต่อ', 'ฐานข้อมูลหลัก · Google Apps Script · Service Key · Keep-Alive'],
+                    'geofence':      ['fa-map-location-dot', 'พื้นที่ลงเวลา', 'ขอบเขต Point/Corridor · GPS · คำขอตรวจสอบนอกพื้นที่'],
                     'company':       ['fa-building', 'ข้อมูลบริษัท', 'ชื่อบริษัท · ที่อยู่ · โทร · แฟกซ์ · เลขผู้เสียภาษี · โลโก้ — ใช้กับทุกเอกสาร/หน้าเว็บ'],
                     'worktime':      ['fa-clock', 'เวลาทำงาน', 'เวลาเข้า-ออก · กะ · พักเที่ยง · เกณฑ์สาย'],
                     'ot':            ['fa-money-bill-wave', 'โอที', 'อัตราโอที · วันหยุด · ช่วงเวลาล่วงเวลา'],
@@ -35347,8 +35866,13 @@ ${slip.textSample}
                     if (descEl) descEl.textContent = SETTINGS_SECTION_META[2];
                     if (iconEl) iconEl.innerHTML = '<i class="fa-solid ' + SETTINGS_SECTION_META[0] + ' text-sm"></i>';
                 }
+                const genericSaveButton = document.getElementById('settings-save-button');
+                const genericChangeNote = document.getElementById('settings-change-note');
+                if (genericSaveButton) genericSaveButton.classList.toggle('hidden', tabName === 'geofence');
+                if (genericChangeNote) genericChangeNote.classList.toggle('hidden', tabName === 'geofence');
                 // 📋 แท็บกำหนดเอง: โหลดรายการ settings ทั้งหมด (schema + custom) อัตโนมัติ
                 if (tabName === 'custom') loadSettingsMeta();
+                if (tabName === 'geofence') loadAttendanceGeofenceSettings(false);
                 if (tabName === 'database' && typeof testLineToken === 'function') {
                     testLineToken(true);
                 }
@@ -47442,12 +47966,20 @@ function faceScanProgress(pct) {
     if (bar) bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
 }
 
-// ─── GPS (ไม่บล็อกการลงเวลา — บันทึกเป็น soft audit tag) ─────────────────────
+// ─── GPS สำหรับตรวจขอบเขตตามนโยบายของโครงการและบันทึกหลักฐาน ───────────────
+function isAttendanceGeofencePending_(response) {
+    return !!(response && response.status === 'pending' && response.code === 'GEOFENCE_EXCEPTION_PENDING');
+}
+
 function fetchFaceScanGps() {
     return new Promise((resolve) => {
         if (!navigator.geolocation) { resolve(null); return; }
         navigator.geolocation.getCurrentPosition(
-            (p) => resolve({ lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6) }),
+            (p) => resolve({
+                lat: +p.coords.latitude.toFixed(6),
+                lng: +p.coords.longitude.toFixed(6),
+                accuracy: Number(p.coords.accuracy.toFixed(1))
+            }),
             () => resolve(null),
             { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
         );
@@ -47605,6 +48137,7 @@ async function faceScanSubmitPunch(score) {
         geofenceResult: geoOk ? 'soft_recorded' : 'no_gps',
         gpsLat: geoOk ? pos.lat : undefined,
         gpsLng: geoOk ? pos.lng : undefined,
+        gpsAccuracyM: geoOk ? pos.accuracy : undefined,
         faceEvidence: faceScanState.evidence || undefined
     };
     if (typeof getWeeklyDayoffInfo === 'function') {
@@ -47617,7 +48150,14 @@ async function faceScanSubmitPunch(score) {
             method: 'POST',
             body: JSON.stringify(payload)
         });
-        if (res && res.status === 'success') {
+        if (isAttendanceGeofencePending_(res)) {
+            faceScanStatus(res.message || 'คำขอรอตรวจสอบ — ยังไม่บันทึกเวลา', '#b45309');
+            showToast(res.message || 'คำขอรอตรวจสอบ — ยังไม่บันทึกเวลา', 'warning');
+            faceScanState.busy = false;
+            closeFaceScanModal();
+            loadAllData();
+            navigateTo('home');
+        } else if (res && res.status === 'success') {
             showToast(`🎉 ${res.message} (สแกนใบหน้า)`, 'success');
             playScanBeep('ok');
             faceScanState.busy = false;
@@ -48029,6 +48569,7 @@ async function mgrSubmitPunch(empId, mode, score, evidence) {
         geofenceResult: geoOk ? 'manager_trust' : 'no_gps',
         gpsLat: geoOk ? pos.lat : undefined,
         gpsLng: geoOk ? pos.lng : undefined,
+        gpsAccuracyM: geoOk ? pos.accuracy : undefined,
         faceEvidence: (mode === 'manager_face' && evidence) ? evidence : undefined
     };
     mgrStatus('กำลังส่งเวลาของ ' + emp.name + ' เข้าระบบนำเข้า…', '#2563eb');
@@ -48038,7 +48579,14 @@ async function mgrSubmitPunch(empId, mode, score, evidence) {
             body: JSON.stringify(payload)
         });
         mgrState.submitting = false;
-        if (res && res.status === 'success') {
+        if (isAttendanceGeofencePending_(res)) {
+            delete mgrState.todayCache[emp.empId];
+            mgrStatus(res.message || 'ส่งคำขอตรวจสอบแล้ว — ยังไม่บันทึกเวลา', '#b45309');
+            showToast(res.message || 'ส่งคำขอตรวจสอบแล้ว — ยังไม่บันทึกเวลา', 'warning');
+            mgrEl('face-manager-result').style.display = 'none';
+            if (mgrState.view === 'confirm') mgrView('scan');
+            setTimeout(() => { if (mgrState.busy && mgrState.view === 'scan') mgrStartScanning(); }, 1200);
+        } else if (res && res.status === 'success') {
             delete mgrState.todayCache[emp.empId];
             const typeLabel = res.type === 'OUT' ? 'สแกนออก' : (res.type === 'IN' ? 'สแกนเข้า' : 'รายการสแกน');
             if (res.duplicate) {
@@ -48731,12 +49279,19 @@ async function kioskSubmitRawEvent(desc, score, sharp, evidence) {
             geofenceResult: geoOk ? 'soft_recorded' : 'no_gps',
             gpsLat: geoOk ? pos.lat : undefined,
             gpsLng: geoOk ? pos.lng : undefined,
+            gpsAccuracyM: geoOk ? pos.accuracy : undefined,
             scanMode: 'self',
             createdBy: '',
             faceEvidence: evidence || undefined
         };
         const res = await fetchWithTimeout(SERVER_API_URL, { method: 'POST', body: JSON.stringify(payload) });
-        if (res && res.status === 'success') {
+        if (isAttendanceGeofencePending_(res)) {
+            kiosk.cooldownUntil = performance.now() + 90000;
+            kiosk.lastPunchAt = performance.now();
+            kioskStatus(res.message || 'ส่งคำขอตรวจสอบแล้ว — ยังไม่บันทึกเวลา', 'warn');
+            kioskEnrollCard(false);
+            setTimeout(kioskStatusHide, 8000);
+        } else if (res && res.status === 'success') {
             kiosk.cooldownUntil = performance.now() + 90000; // กันสแกนซ้ำ 90 วิ
             kiosk.lastPunchAt = performance.now();           // เปิดกฎหันหน้าออก ≥10 วิ สำหรับรอบถัดไป
             kiosk.lastLabel = res.time || timeStr;
