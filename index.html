@@ -1325,6 +1325,8 @@
             #kiosk-scan-status {
                 padding-top: 6px !important;
                 padding-bottom: 6px !important;
+                top: 8px !important;
+                transform: none !important;
             }
         }
 
@@ -3275,7 +3277,7 @@
                     <!-- Phase 7: overlay กรอบใบหน้าแบบเรียลไทม์บนกล้องหลัก -->
                     <canvas id="kiosk-face-overlay" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;"></canvas>
                     <!-- Phase 7: แสดงข้อความสถานะทับบนภาพกล้องเพื่อเพิ่มพื้นที่พรีวิว -->
-                    <div id="kiosk-scan-status" role="status" aria-live="polite" class="shrink-0" style="display:none;position:absolute;top:12px;left:12px;right:12px;z-index:15;margin:0;border-radius:14px;padding:10px 14px;backdrop-filter:blur(8px);box-shadow:0 4px 16px rgba(0,0,0,0.3);">
+                    <div id="kiosk-scan-status" role="status" aria-live="polite" class="shrink-0" style="display:none;position:absolute;top:50%;left:12px;right:12px;z-index:15;margin:0;transform:translateY(-50%);border-radius:14px;padding:10px 14px;backdrop-filter:blur(8px);box-shadow:0 4px 16px rgba(0,0,0,0.3);pointer-events:none;">
                         <p id="kiosk-scan-status-text" style="color:white;font-size:12px;font-weight:800;text-align:center;line-height:1.5;"></p>
                     </div>
                     <div id="kiosk-project-warning" class="absolute top-3 left-3 right-3 z-20" role="status" aria-live="polite" style="display:none;border-radius:14px;padding:10px 14px;box-shadow:0 4px 16px rgba(0,0,0,0.3);">
@@ -18360,30 +18362,14 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     if (otHrs > 0) stats.totalOtHours += otHrs;
                 });
 
-                // นับวันลาจาก leaveRequestsList (เฉพาะที่อนุมัติแล้ว + รออนุมัติ)
-                let sickUsed = 0, personalUsed = 0, vacationUsed = 0, otherLeave = 0;
-                let pendingLeaveCount = 0;
-
-                (leaveRequestsList || []).forEach(l => {
-                    const status = (l["สถานะ"] || "").toString().trim();
-                    if (status === "ไม่อนุมัติ" || status === "ปฏิเสธ") return;
-
-                    const leaveStart = (l["วันที่เริ่ม"] || "").toString().trim();
-                    if (!leaveStart) return;
-
-                    const currentYearStr = currentCycle.start.substring(0, 4);
-                    if (!leaveStart.startsWith(currentYearStr)) return;
-
-                    const days = parseFloat(l["จำนวนวัน"] || 1);
-                    const type = (l["ประเภทการลา"] || "").toString().trim();
-
-                    if (type === "ลาป่วย") sickUsed += days;
-                    else if (type === "ลากิจ") personalUsed += days;
-                    else if (type === "ลาพักร้อน" || type === "พักร้อน") vacationUsed += days;
-                    else otherLeave += days;
-
-                    if (status === "รออนุมัติ" || status === "ฝ่ายบุคคลตรวจสอบ") pendingLeaveCount++;
-                });
+                const leaveAccountingRange = getLeaveAccountingYearRangeForDate(currentCycle.start);
+                const {
+                    sickUsed,
+                    personalUsed,
+                    vacationUsed,
+                    otherLeave,
+                    pendingLeaveCount
+                } = summarizeLeaveUsage(leaveRequestsList, leaveAccountingRange);
 
                 // คำนวณวันลาคงเหลือ
                 let settings = {};
@@ -19059,8 +19045,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                     const start = (l["วันที่เริ่ม"] || "").toString().trim();
                     if (!start) return;
-                    const year = start.substring(0, 4);
-                    const type = (l["ประเภทการลา"] || "").toString().trim();
+                    const accountingRange = getLeaveAccountingYearRangeForDate(start);
+                    if (!accountingRange) return;
+                    const year = accountingRange.start;
+                    const type = normalizeLeaveSummaryType(l["ประเภทการลา"]);
                     const days = parseFloat(l["จำนวนวัน"] || 1);
 
                     if (!runningSums[year]) {
@@ -26410,6 +26398,17 @@ async function loadAdminEmployees() {
                 return { start: startCycle.start, end: endCycle.end };
             }
 
+            function getLeaveAccountingYearRangeForDate(value) {
+                const date = (value || '').toString().slice(0, 10);
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+
+                const year = Number(date.slice(0, 4));
+                const range = getLeaveAccountingYearRange(year);
+                if (date < range.start) return getLeaveAccountingYearRange(year - 1);
+                if (date > range.end) return getLeaveAccountingYearRange(year + 1);
+                return range;
+            }
+
             function normalizeLeaveSummaryType(value) {
                 const type = (value || '').toString().trim().replace(/ \(ไม่รับค่าจ้าง\)$/, '');
                 const aliases = {
@@ -26420,6 +26419,39 @@ async function loadAdminEmployees() {
                     'ลาทำหมัน': 'ลาเพื่อทำหมัน'
                 };
                 return aliases[type] || type;
+            }
+
+            function summarizeLeaveUsage(leaveRequests, range) {
+                if (!range) throw new Error('ไม่สามารถระบุรอบบัญชีวันลาได้');
+
+                const usage = {
+                    sickUsed: 0,
+                    personalUsed: 0,
+                    vacationUsed: 0,
+                    otherLeave: 0,
+                    pendingLeaveCount: 0
+                };
+
+                (leaveRequests || []).forEach(leave => {
+                    const status = (leave["สถานะ"] || "").toString().trim();
+                    if (status === "ไม่อนุมัติ" || status === "ปฏิเสธ") return;
+
+                    const leaveStart = (leave["วันที่เริ่ม"] || "").toString().trim().slice(0, 10);
+                    if (leaveStart < range.start || leaveStart > range.end) return;
+
+                    const days = parseFloat(leave["จำนวนวัน"] || 1);
+                    const type = normalizeLeaveSummaryType(leave["ประเภทการลา"]);
+                    if (type === "ลาป่วย") usage.sickUsed += days;
+                    else if (type === "ลากิจ") usage.personalUsed += days;
+                    else if (type === "ลาพักร้อน") usage.vacationUsed += days;
+                    else usage.otherLeave += days;
+
+                    if (status === "รออนุมัติ" || status === "ฝ่ายบุคคลตรวจสอบ") {
+                        usage.pendingLeaveCount++;
+                    }
+                });
+
+                return usage;
             }
 
             function inferLeaveSummaryDepartmentFromPosition(position) {
