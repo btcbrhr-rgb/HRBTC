@@ -20779,6 +20779,19 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 );
             }
 
+            async function enableKioskAutoExposure(stream) {
+                const tracks = stream && typeof stream.getVideoTracks === "function" ? stream.getVideoTracks() : [];
+                const track = tracks[0];
+                if (!track || typeof track.getCapabilities !== "function" || typeof track.applyConstraints !== "function") return false;
+
+                const capabilities = track.getCapabilities();
+                const exposureModes = capabilities && capabilities.exposureMode;
+                if (!Array.isArray(exposureModes) || exposureModes.indexOf("continuous") < 0) return false;
+
+                await track.applyConstraints({ advanced: [{ exposureMode: "continuous" }] });
+                return true;
+            }
+
             async function initCamera() {
                 const video = document.getElementById("video-feed");
                 if (!video) return;
@@ -20795,6 +20808,11 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                     streamRef = await navigator.mediaDevices.getUserMedia(constraints);
                     video.srcObject = streamRef;
+                    enableKioskAutoExposure(streamRef).then(enabled => {
+                        if (!enabled) console.info("[Camera] Continuous auto exposure is unavailable; using the browser default.");
+                    }).catch(err => {
+                        console.warn("[Camera] Could not enable continuous auto exposure:", err);
+                    });
                     // กล้องหน้า = สะท้อนเหมือนกระจก (mirror) · กล้องหลัง = ภาพตรงตามจริง — กันสับสนทิศทาง
                     video.style.transform = cameraMode === "user" ? "scaleX(-1)" : "none";
                     const cameraLabel = document.getElementById("camera-label");
@@ -49452,10 +49470,34 @@ let kioskBooting = false;
 
 const KIOSK_AUTO_CONFIRM_SCORE = 1 - FACE_SCAN_MATCH_MAX_DIST; // ใช้ระยะจับคู่เดียวกับระบบสแกนใบหน้าส่วนอื่น
 
+let kioskLumaCanvas = null;
+let kioskLumaContext = null;
+function kioskMeasureAverageLuma(video) {
+    if (!kioskLumaCanvas) {
+        kioskLumaCanvas = document.createElement('canvas');
+        kioskLumaCanvas.width = 32;
+        kioskLumaCanvas.height = 18;
+        kioskLumaContext = kioskLumaCanvas.getContext('2d', { willReadFrequently: true });
+        if (!kioskLumaContext) throw new Error('Unable to create kiosk luminance sampling context');
+    }
+    kioskLumaContext.drawImage(video, 0, 0, 32, 18);
+    const pixels = kioskLumaContext.getImageData(0, 0, 32, 18).data;
+    let total = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+        total += 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+    }
+    return total / (pixels.length / 4);
+}
+
 const kiosk = {
     loopOn: false,
     modelsStarted: false,
     detectorReady: false,
+    detectorOptions: { normal: null, challengingLight: null },
+    lastLumaAt: 0,
+    averageLuma: null,
+    lightingMode: 'normal',
+    lumaWarningLogged: false,
     busy: false,           // กำลัง verify
     submitting: false,
     phase: 'idle',         // idle → blink → verify / prompt
@@ -49975,6 +50017,28 @@ async function kioskLoop() {
 
     let det = null;
     const scanNow = performance.now();
+    if (scanNow - kiosk.lastLumaAt >= 500) {
+        kiosk.lastLumaAt = scanNow;
+        try {
+            kiosk.averageLuma = kioskMeasureAverageLuma(video);
+            kiosk.lightingMode = kiosk.averageLuma < 65
+                ? 'low'
+                : (kiosk.averageLuma > 195 ? 'bright' : 'normal');
+            kiosk.lumaWarningLogged = false;
+        } catch (e) {
+            if (!kiosk.lumaWarningLogged) {
+                kiosk.lumaWarningLogged = true;
+                console.warn('[Kiosk] luminance sampling failed:', e);
+            }
+        }
+    }
+    const detectorProfile = kiosk.lightingMode === 'normal' ? 'normal' : 'challengingLight';
+    if (!kiosk.detectorOptions[detectorProfile]) {
+        kiosk.detectorOptions[detectorProfile] = new window.faceapi.TinyFaceDetectorOptions({
+            inputSize: FACE_DETECT_WATCH_SIZE,
+            scoreThreshold: detectorProfile === 'normal' ? 0.5 : 0.38
+        });
+    }
     const descriptorDue = faceEnrollState.modelsReady
         && kiosk.phase === 'idle'
         && kiosk.enrolledCount !== 0
@@ -49986,7 +50050,7 @@ async function kioskLoop() {
     try {
         // ตรวจจับกรอบทุกลูป แต่คำนวณ landmarks/descriptor เฉพาะเมื่อจำเป็น
         let detectionTask = window.faceapi
-            .detectSingleFace(video, new window.faceapi.TinyFaceDetectorOptions({ inputSize: FACE_DETECT_WATCH_SIZE, scoreThreshold: 0.5 }));
+            .detectSingleFace(video, kiosk.detectorOptions[detectorProfile]);
         if (landmarksDue) detectionTask = detectionTask.withFaceLandmarks();
         if (descriptorDue) detectionTask = detectionTask.withFaceDescriptor();
         det = await detectionTask;
