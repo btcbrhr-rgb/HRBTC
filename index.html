@@ -3255,7 +3255,7 @@
                     <!-- Phase 7: overlay กรอบใบหน้าแบบเรียลไทม์บนกล้องหลัก -->
                     <canvas id="kiosk-face-overlay" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;"></canvas>
                     <!-- Phase 7: แสดงข้อความสถานะทับบนภาพกล้องเพื่อเพิ่มพื้นที่พรีวิว -->
-                    <div id="kiosk-scan-status" role="status" aria-live="polite" class="shrink-0" style="display:none;position:absolute;top:50%;left:12px;right:12px;z-index:15;margin:0;transform:translateY(-50%);border-radius:14px;padding:10px 14px;backdrop-filter:blur(8px);box-shadow:0 4px 16px rgba(0,0,0,0.3);pointer-events:none;">
+                    <div id="kiosk-scan-status" role="status" aria-live="polite" class="shrink-0" style="display:none;position:absolute;top:12px;left:8px;right:8px;z-index:15;margin:0;transform:none;border-radius:14px;padding:8px 10px;backdrop-filter:blur(8px);box-shadow:0 4px 16px rgba(0,0,0,0.3);pointer-events:none;">
                         <p id="kiosk-scan-status-text" style="color:white;font-size:12px;font-weight:800;text-align:center;line-height:1.5;"></p>
                     </div>
                     <div id="kiosk-project-warning" class="absolute top-3 left-3 right-3 z-20" role="status" aria-live="polite" style="display:none;border-radius:14px;padding:10px 14px;box-shadow:0 4px 16px rgba(0,0,0,0.3);">
@@ -49474,7 +49474,7 @@ const kiosk = {
     gpsResolved: false,
     gpsRequestId: 0,
     verify: null,          // ข้อมูลรอการยืนยัน { desc, score, sharp, evidence, time }
-    lastScoreAt: 0,        // throttle คำนวณ % ความแม่นยำแบบเรียลไทม์
+    lastScoreAt: 0,        // throttle inference descriptor และคำนวณ % ความแม่นยำ
     liveScore: 0,          // 1 - ระยะห่างล่าสุด (0..1)
     wasBlocked: false,
     idleHintShown: false,
@@ -49513,7 +49513,7 @@ function kioskCanScan() {
         && !kioskModalOpen() && !kioskPhotoTaken() && kioskCamFrontActive() && !kiosk.submitting;
 }
 
-function kioskStatus(html, kind) {
+function kioskStatus(html, kind, singleLine) {
     const box = kioskEl('kiosk-scan-status');
     const projectWarning = kioskEl('kiosk-project-warning');
     const background = kind === 'ok' ? 'rgba(4,120,87,0.92)'
@@ -49532,7 +49532,11 @@ function kioskStatus(html, kind) {
     if (!box) return;
     box.style.display = 'flex';
     const t = kioskEl('kiosk-scan-status-text');
-    if (t) t.innerHTML = html;
+    if (t) {
+        t.innerHTML = html;
+        t.style.whiteSpace = singleLine ? 'nowrap' : 'normal';
+        t.style.fontSize = '12px';
+    }
     box.style.background = background;
 }
 
@@ -49930,22 +49934,28 @@ async function kioskLoop() {
     // โมเดลพร้อมแล้ว → อัปเดตข้อความ (กัน "กำลังโหลด…" ค้างอยู่ตลอด)
     if (!kiosk.readyHintShown) {
         kiosk.readyHintShown = true;
-        kioskStatus('มองตรงกล้องเพื่อบันทึกเวลา — ระบบตรวจจับและบันทึกอัตโนมัติ', '');
+        kioskStatus('มองตรงกล้องเพื่อสแกนลงเวลาอัตโนมัติ', '', true);
     }
 
     // วอร์มอัพ GPS ระหว่างสแกน (ไม่บล็อก) เพื่อแสดงบนการ์ดยืนยัน
     if (!kiosk.gpsStarted) { kiosk.gpsStarted = true; kioskFetchGps(); }
 
     let det = null;
+    const descriptorDue = kiosk.phase === 'idle'
+        && kiosk.enrolledCount !== 0
+        && performance.now() - kiosk.lastScoreAt >= 350;
     try {
-        det = await window.faceapi
+        // ตรวจจับกรอบ/landmarks ทุกลูป แต่คำนวณ descriptor เฉพาะรอบเทียบตัวตน
+        let detectionTask = window.faceapi
             .detectSingleFace(video, new window.faceapi.TinyFaceDetectorOptions({ inputSize: FACE_DETECT_WATCH_SIZE, scoreThreshold: 0.5 }))
-            .withFaceLandmarks()
-            .withFaceDescriptor();
+            .withFaceLandmarks();
+        if (descriptorDue) detectionTask = detectionTask.withFaceDescriptor();
+        det = await detectionTask;
     } catch (e) { /* ข้ามเฟรม */ }
     if (!kiosk.loopOn) return;
 
     const now = performance.now();
+    if (det && det.descriptor) kiosk.lastScoreAt = now;
     const overlay = kioskEl('kiosk-face-overlay');
     if (!det) {
         drawLiveFaceBox(video, overlay, null);
@@ -49997,14 +50007,10 @@ async function kioskLoop() {
             return;
         }
         if (sharp >= FACE_ENROLL_SHARPNESS_MIN && ear >= FACE_SCAN_EAR_OPEN) {
-            // คำนวณ % ความแม่นยำเป็นระยะ (ทุก ~350ms)
-            if (now - kiosk.lastScoreAt >= 350) {
-                kiosk.lastScoreAt = now;
-                kioskScoreLiveFromDetection(det);
-            }
+            if (det.descriptor) kioskScoreLiveFromDetection(det);
             if (kiosk.liveScore >= KIOSK_AUTO_CONFIRM_SCORE) {
-                kiosk.stableFrames++;
-                if (kiosk.stableFrames >= 2) {
+                kiosk.stableFrames = Math.min(2, kiosk.stableFrames + 1);
+                if (kiosk.stableFrames >= 2 && det.descriptor) {
                     kiosk.stableFrames = 0;
                     await kioskShowConfirmFromLive(video, det);
                 }
