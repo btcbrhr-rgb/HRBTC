@@ -626,6 +626,11 @@
             overscroll-behavior: contain;
             -webkit-overflow-scrolling: touch;
         }
+        #admin-leave-summary-view .leave-summary-kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+            gap: 1rem;
+        }
         #admin-leave-summary-view .hr-table th,
         #admin-leave-summary-view .hr-table td {
             padding: 8px 6px;
@@ -7809,12 +7814,24 @@
                                     </div>
                                 </div>
                                 <div class="flex items-center gap-2 flex-wrap">
-                                    <button type="button" data-leave-tool-tab="summary" aria-current="page"
-                                        onclick="switchAdminLeaveSubtab('summary', this)"
-                                        class="admin-leave-subtab rounded-lg bg-brand-deep px-3 py-2 text-xs font-semibold text-white transition-all whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-teal focus-visible:ring-offset-2"
-                                        title="กลับไปสรุปสิทธิวันลา">
-                                        <i class="fa-solid fa-chart-column mr-1" aria-hidden="true"></i>สรุปสิทธิวันลา
-                                    </button>
+                                    <div class="flex flex-wrap gap-1.5 rounded-xl bg-slate-100 p-1" role="tablist" aria-label="เครื่องมือใบลา">
+                                        <button type="button" role="tab" aria-selected="true" aria-controls="admin-leave-summary-view" data-leave-tool-tab="summary"
+                                            tabindex="0" onkeydown="handleAdminLeaveSubtabKeydown(event)" onclick="switchAdminLeaveSubtab('summary', this)"
+                                            class="admin-leave-subtab rounded-lg bg-brand-deep px-3 py-1.5 text-xs font-semibold text-white transition-all whitespace-nowrap">
+                                            <i class="fa-solid fa-chart-column mr-1" aria-hidden="true"></i>สรุปสิทธิวันลา
+                                        </button>
+                                        <button id="btn-leave-tool-tab-warnings" type="button" role="tab" aria-selected="false" aria-controls="admin-leave-warnings-view" data-leave-tool-tab="warnings"
+                                            tabindex="-1" onkeydown="handleAdminLeaveSubtabKeydown(event)" onclick="switchAdminLeaveSubtab('warnings', this)"
+                                            class="hidden admin-leave-subtab rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition-all whitespace-nowrap">
+                                            <i class="fa-solid fa-file-circle-exclamation mr-1" aria-hidden="true"></i>ประวัติใบเตือน
+                                            <span id="leave-warning-tab-count" aria-live="polite" class="ml-1 rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">—</span>
+                                        </button>
+                                        <button type="button" role="tab" aria-selected="false" aria-controls="admin-leave-law-view" data-leave-tool-tab="law"
+                                            tabindex="-1" onkeydown="handleAdminLeaveSubtabKeydown(event)" onclick="switchAdminLeaveSubtab('law', this)"
+                                            class="admin-leave-subtab rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition-all whitespace-nowrap">
+                                            <i class="fa-solid fa-scale-balanced mr-1" aria-hidden="true"></i>กฎหมายแรงงาน
+                                        </button>
+                                    </div>
                                     <button type="button" onclick="closeAdminLeaveToolModal()"
                                         class="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition-colors flex items-center justify-center shrink-0"
                                         title="ปิดหน้าต่าง" aria-label="ปิดหน้าต่าง">
@@ -7824,7 +7841,7 @@
                             </div>
                             <div class="flex-1 overflow-y-auto p-4 space-y-4">
                     <div id="admin-leave-summary-view" role="tabpanel" class="hidden space-y-4">
-                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div class="leave-summary-kpi-grid">
                             <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
                                 <p class="text-xs font-semibold text-slate-500 uppercase">จำนวนพนักงานทั้งหมด</p>
                                 <div class="mt-2 flex items-baseline justify-between">
@@ -7835,43 +7852,17 @@
                             <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
                                 <p class="text-xs font-semibold text-slate-500 uppercase">วันลาใช้ไปรวมทุกประเภท</p>
                                 <div class="mt-2 flex items-baseline justify-between">
-                                    <span id="leave-summary-kpi-used" class="text-2xl font-bold text-blue-600">0</span>
+                                    <span id="leave-summary-kpi-used" class="text-2xl font-bold text-brand-deep">0</span>
                                     <span class="text-xs text-slate-500">วัน</span>
                                 </div>
                             </div>
-                            <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
-                                <p class="text-xs font-semibold text-slate-500 uppercase">อัตราการขาดลา (Absenteeism)</p>
-                                <div class="mt-2 flex items-baseline justify-between">
-                                    <span id="leave-summary-kpi-absence" class="text-2xl font-bold text-slate-500">—</span>
-                                    <span class="text-xs text-slate-500">ไม่มีข้อมูลฐานคำนวณ</span>
-                                </div>
-                            </div>
-                            <div id="leave-summary-kpi-warnings-card" class="hidden bg-red-50 rounded-xl p-4 border border-red-200 shadow-sm">
+                            <div id="leave-summary-kpi-warnings-card" class="hidden bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
                                 <p class="text-xs font-semibold text-red-600 uppercase">ออกหนังสือเตือนสะสม</p>
                                 <div class="mt-2 flex items-baseline justify-between">
                                     <span id="leave-summary-kpi-warnings" class="text-2xl font-bold text-red-600">—</span>
                                     <span class="text-xs text-red-600 font-medium">ฉบับ</span>
                                 </div>
                             </div>
-                        </div>
-                        <div class="flex justify-end">
-                            <details class="w-full sm:w-auto">
-                                <summary class="min-h-11 inline-flex cursor-pointer list-none items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 shadow-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-teal focus-visible:ring-offset-2">
-                                    <i class="fa-solid fa-ellipsis" aria-hidden="true"></i> เครื่องมือเพิ่มเติม
-                                </summary>
-                                <div class="mt-2 flex flex-wrap justify-end gap-2">
-                                    <button id="btn-leave-warnings-tool" type="button" onclick="switchAdminLeaveSubtab('warnings')"
-                                        title="ดูทะเบียนประวัติใบเตือนพนักงาน (เฉพาะ Administrator)"
-                                        class="hidden min-h-11 items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
-                                        <i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i> ประวัติใบเตือน
-                                        <span id="leave-warning-tab-count" aria-live="polite" class="rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">—</span>
-                                    </button>
-                                    <button type="button" onclick="switchAdminLeaveSubtab('law')"
-                                        class="min-h-11 inline-flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2">
-                                        <i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> กฎหมายแรงงาน
-                                    </button>
-                                </div>
-                            </details>
                         </div>
                         <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
                             <div class="flex items-center gap-3 w-full md:w-auto flex-wrap">
@@ -7947,7 +7938,7 @@
                                     <tfoot id="leave-summary-table-foot"></tfoot>
                                 </table>
                             </div>
-                            <div class="border-t border-slate-200 px-4 py-2 text-xs text-slate-500">* ยอดรวมสิทธิ/ใช้/คงเหลือ คิดเฉพาะประเภทที่มีโควตาตั้งค่าไว้ ไม่รวมลาไม่รับค่าจ้าง</div>
+                            <div class="border-t border-slate-200 px-4 py-2 text-xs text-slate-500">* ช่อง “ใช้ไป” แสดงวันลาจริงรวมส่วนเกินสิทธิ; ยอดรวมสิทธิ/ใช้/คงเหลือคิดเฉพาะประเภทที่มีโควตาตั้งค่าไว้ ส่วน “ลาไม่รับค่าจ้าง” แสดงแยกต่างหาก</div>
                         </div>
                     </div>
 
@@ -26298,10 +26289,10 @@ async function loadAdminEmployees() {
 
             function syncLeaveWarningsAccessVisibility() {
                 const allowed = typeof isStrictFullAdmin === 'function' ? isStrictFullAdmin() : false;
-                const summaryWarningButton = document.getElementById('btn-leave-warnings-tool');
-                if (summaryWarningButton) {
-                    summaryWarningButton.classList.toggle('hidden', !allowed);
-                    summaryWarningButton.classList.toggle('flex', allowed);
+                const warningTab = document.getElementById('btn-leave-tool-tab-warnings');
+                if (warningTab) {
+                    warningTab.classList.toggle('hidden', !allowed);
+                    warningTab.classList.toggle('flex', allowed);
                 }
                 const kpiCard = document.getElementById('leave-summary-kpi-warnings-card');
                 if (kpiCard) {
@@ -26343,15 +26334,16 @@ async function loadAdminEmployees() {
                 Object.entries(panels).forEach(([name, panel]) => {
                     if (panel) panel.classList.toggle('hidden', name !== tabName);
                 });
-                const summaryButton = document.querySelector('.admin-leave-subtab[data-leave-tool-tab="summary"]');
-                if (summaryButton) {
-                    if (tabName === 'summary') summaryButton.setAttribute('aria-current', 'page');
-                    else summaryButton.removeAttribute('aria-current');
-                    summaryButton.classList.toggle('bg-brand-deep', tabName === 'summary');
-                    summaryButton.classList.toggle('text-white', tabName === 'summary');
-                    summaryButton.classList.toggle('bg-white', tabName !== 'summary');
-                    summaryButton.classList.toggle('text-slate-600', tabName !== 'summary');
-                }
+                const activeTab = document.querySelector(`.admin-leave-subtab[data-leave-tool-tab="${tabName}"]`) || button;
+                document.querySelectorAll('.admin-leave-subtab').forEach(tab => {
+                    const selected = tab === activeTab;
+                    tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+                    tab.tabIndex = selected ? 0 : -1;
+                    tab.classList.toggle('bg-brand-deep', selected);
+                    tab.classList.toggle('text-white', selected);
+                    tab.classList.toggle('bg-white', !selected);
+                    tab.classList.toggle('text-slate-600', !selected);
+                });
                 if (tabName === 'summary') renderLeaveEntitlementSummary();
                 if (tabName === 'warnings' && !options.skipWarningLoad) {
                     populateLeaveWarningEmployeeOptions();
@@ -26581,7 +26573,7 @@ async function loadAdminEmployees() {
                     if (!leaveByEmployee.has(empId)) leaveByEmployee.set(empId, { used: {}, unpaid: 0 });
                     const employeeLeave = leaveByEmployee.get(empId);
                     const rawLeaveType = (request['ประเภทการลา'] || '').toString().trim();
-                    const isUnpaid = rawLeaveType === 'ลาไม่รับค่าจ้าง' || rawLeaveType.endsWith(' (ไม่รับค่าจ้าง)');
+                    const isUnpaid = rawLeaveType === 'ลาไม่รับค่าจ้าง';
                     const leaveType = normalizeLeaveSummaryType(rawLeaveType);
                     if (isUnpaid) {
                         employeeLeave.unpaid += days;
