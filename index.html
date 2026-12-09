@@ -451,35 +451,16 @@
             scroll-behavior: smooth;
         }
 
-        .page-enter-active {
-            animation: pageFluidFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-            will-change: opacity, transform;
+        .view-enter-active {
+            animation: viewFluidFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
         }
 
-        @keyframes pageFluidFadeIn {
+        @keyframes viewFluidFadeIn {
             from {
                 opacity: 0;
-                transform: translate3d(0, 4px, 0);
             }
             to {
                 opacity: 1;
-                transform: translate3d(0, 0, 0);
-            }
-        }
-
-        .tab-content-enter {
-            animation: tabFluidFadeIn 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-            will-change: opacity, transform;
-        }
-
-        @keyframes tabFluidFadeIn {
-            from {
-                opacity: 0;
-                transform: translate3d(0, 3px, 0);
-            }
-            to {
-                opacity: 1;
-                transform: translate3d(0, 0, 0);
             }
         }
 
@@ -4570,8 +4551,8 @@
         class="hidden fixed inset-0 z-50 w-full h-full bg-slate-100 text-slate-800 overflow-hidden">
 
         <!-- Mobile Sidebar Backdrop (ฉากหลังโปร่งแสงสำหรับมือถือ) -->
-        <div id="admin-sidebar-backdrop" onclick="toggleAdminMobileSidebar(false)"
-            class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 md:hidden transition-opacity"></div>
+        <div id="admin-sidebar-backdrop" onclick="toggleAdminMobileSidebar(false)" aria-hidden="true"
+            class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 md:hidden opacity-0 pointer-events-none transition-opacity duration-200 ease-in-out"></div>
 
         <!-- 1. Sidebar (แถบเมนูด้านซ้าย: Seamless Unified Sidebar ผืนเดียวไร้รอยต่อ) -->
         <aside id="admin-sidebar"
@@ -4904,6 +4885,7 @@
                 <div class="flex items-center gap-3 min-w-0">
                     <!-- Hamburger Menu Button สำหรับมือถือ -->
                     <button id="admin-mobile-menu-btn" onclick="toggleAdminMobileSidebar(true)"
+                        aria-controls="admin-sidebar" aria-expanded="false"
                         class="md:hidden p-2 -ml-1 rounded-xl text-slate-600 hover:bg-slate-100 hover:text-brand-deep transition-colors flex items-center justify-center"
                         title="เปิดเมนู" aria-label="เปิดเมนู">
                         <i class="fa-solid fa-bars-staggered text-lg"></i>
@@ -21030,6 +21012,34 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
             }
 
             // --- ส่วนจัดการหน้าจอและการเปลี่ยนหน้า ---
+            const activeNavigationEntries = new Map();
+
+            function clearNavigationEntryTransitions() {
+                activeNavigationEntries.forEach((finish, section) => {
+                    section.removeEventListener('animationend', finish);
+                    section.removeEventListener('animationcancel', finish);
+                    section.classList.remove('view-enter-active');
+                });
+                activeNavigationEntries.clear();
+            }
+
+            function playNavigationEntry(section) {
+                clearNavigationEntryTransitions();
+                if (!section || !section.isConnected || section.classList.contains('hidden')) return;
+
+                const finish = event => {
+                    if (event && event.target !== section) return;
+                    section.classList.remove('view-enter-active');
+                    section.removeEventListener('animationend', finish);
+                    section.removeEventListener('animationcancel', finish);
+                    activeNavigationEntries.delete(section);
+                };
+                activeNavigationEntries.set(section, finish);
+                section.addEventListener('animationend', finish);
+                section.addEventListener('animationcancel', finish);
+                section.classList.add('view-enter-active');
+            }
+
             function navigateTo(target) {
                 if (isLoggedIn && !canUseEmployeeApp()) {
                     showToast("บัญชีนี้ไม่ได้รับอนุญาตให้เข้าโหมดพนักงาน", "warning");
@@ -21063,6 +21073,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 const targetSection = document.getElementById(`page-${target}`);
                 if (targetSection) {
                     targetSection.classList.remove("hidden");
+                    playNavigationEntry(targetSection);
                 }
 
                 // 🆕 Hide/show header for attendance and profile pages
@@ -21145,18 +21156,24 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                 Object.values(navItems).forEach(id => {
                     const el = document.getElementById(id);
-                    if (el && id !== "nav-attendance") {
-                        el.classList.remove("text-blue-600", "font-semibold");
-                        el.classList.add("text-slate-400");
+                    if (el) {
+                        el.removeAttribute("aria-current");
+                        if (id !== "nav-attendance") {
+                            el.classList.remove("text-blue-600", "font-semibold");
+                            el.classList.add("text-slate-400");
+                        }
                     }
                 });
 
                 const activeElId = navItems[target];
-                if (activeElId && activeElId !== "nav-attendance") {
+                if (activeElId) {
                     const activeEl = document.getElementById(activeElId);
                     if (activeEl) {
-                        activeEl.classList.remove("text-slate-400");
-                        activeEl.classList.add("text-blue-600", "font-semibold");
+                        if (activeElId !== "nav-attendance") {
+                            activeEl.classList.remove("text-slate-400");
+                            activeEl.classList.add("text-blue-600", "font-semibold");
+                        }
+                        activeEl.setAttribute("aria-current", activeElId === "nav-more" ? "true" : "page");
                     }
                 }
 
@@ -21543,10 +21560,13 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }, 6000);
             }
 
+            let adminSidebarBackdropTimer = null;
+
             // สลับการแสดงผลแถบเมนูด้านข้างของแอดมินบนมือถือ (Mobile Drawer)
             function toggleAdminMobileSidebar(open) {
                 const sidebar = document.getElementById("admin-sidebar");
                 const backdrop = document.getElementById("admin-sidebar-backdrop");
+                const menuButton = document.getElementById("admin-mobile-menu-btn");
                 if (!sidebar || !backdrop) return;
 
                 if (open === undefined) {
@@ -21554,11 +21574,38 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
 
                 if (open) {
+                    if (adminSidebarBackdropTimer !== null) {
+                        window.clearTimeout(adminSidebarBackdropTimer);
+                        adminSidebarBackdropTimer = null;
+                    }
                     sidebar.classList.remove("-translate-x-full");
-                    backdrop.classList.remove("hidden");
+                    backdrop.classList.remove("hidden", "pointer-events-none");
+                    if (menuButton) menuButton.setAttribute("aria-expanded", "true");
+                    requestAnimationFrame(() => {
+                        if (!sidebar.classList.contains("-translate-x-full")) {
+                            backdrop.classList.remove("opacity-0");
+                        }
+                    });
                 } else {
+                    const fadeOutBackdrop = !backdrop.classList.contains("hidden")
+                        && !backdrop.classList.contains("opacity-0");
                     sidebar.classList.add("-translate-x-full");
-                    backdrop.classList.add("hidden");
+                    backdrop.classList.add("opacity-0", "pointer-events-none");
+                    if (menuButton) menuButton.setAttribute("aria-expanded", "false");
+                    if (adminSidebarBackdropTimer !== null) {
+                        window.clearTimeout(adminSidebarBackdropTimer);
+                    }
+                    if (!fadeOutBackdrop) {
+                        backdrop.classList.add("hidden");
+                        adminSidebarBackdropTimer = null;
+                        return;
+                    }
+                    adminSidebarBackdropTimer = window.setTimeout(() => {
+                        adminSidebarBackdropTimer = null;
+                        if (sidebar.classList.contains("-translate-x-full")) {
+                            backdrop.classList.add("hidden");
+                        }
+                    }, 200);
                 }
             }
 
@@ -21651,6 +21698,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 ADMIN_SIDEBAR_MENU_IDS.forEach(m => {
                     const btn = document.getElementById(`admin-menu-${m}`);
                     if (btn) {
+                        btn.removeAttribute('aria-current');
                         btn.classList.remove('menu-active', 'menu-pending');
                         btn.className = btn.className.replace(/\s*(menu-active|menu-pending)\s*/g, ' ');
                         if (!btn.classList.contains('admin-menu-btn')) btn.classList.add('admin-menu-btn');
@@ -21658,7 +21706,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 });
                 if (!activeMenuId) return null;
                 const activeBtn = document.getElementById(`admin-menu-${activeMenuId}`);
-                if (activeBtn) activeBtn.classList.add('menu-active');
+                if (activeBtn) {
+                    activeBtn.classList.add('menu-active');
+                    activeBtn.setAttribute('aria-current', 'page');
+                }
                 return activeBtn || null;
             }
 
@@ -21695,7 +21746,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                 // แสดงเนื้อหาเซกชั่น
                 const activeSec = document.getElementById(`admin-sec-${tabId}`);
-                if (activeSec) activeSec.classList.remove("hidden");
+                if (activeSec) {
+                    activeSec.classList.remove("hidden");
+                    playNavigationEntry(activeSec);
+                }
 
                 // เปลี่ยนข้อความบน Topbar Title
                 const titleEl = document.getElementById("admin-page-title");
@@ -40914,9 +40968,11 @@ ${slip.textSample}
 
             if (tabName === 'daily') {
                 document.getElementById('tab-daily').classList.remove('hidden');
+                playNavigationEntry(document.getElementById('tab-daily'));
                 renderDailyTable();
             } else if (tabName === 'summary') {
                 document.getElementById('tab-summary').classList.remove('hidden');
+                playNavigationEntry(document.getElementById('tab-summary'));
                 // ⚡ Optimization: ถ้ายังไม่มีข้อมูลในหน่วยความจำ ให้แสดง Loading State เพื่อรอ loadSheetData วาดข้อมูลจริงรอบเดียว (ตัด Double Render)
                 const hasMatrixData = attendanceData && Object.keys(attendanceData).length > 0 && Array.isArray(employees) && employees.length > 0;
                 if (!hasMatrixData) {
@@ -40927,6 +40983,7 @@ ${slip.textSample}
                 }
             } else if (tabName === 'costing') {
                 document.getElementById('tab-costing').classList.remove('hidden');
+                playNavigationEntry(document.getElementById('tab-costing'));
                 // 🔧 FIX: ซิงค์ billingMonth ก่อน render เพื่อให้ใช้รอบบัญชีล่าสุด
                 const costingBillingVal = document.getElementById('costingBillingMonth')?.value;
                 if (costingBillingVal) {
@@ -40943,6 +41000,7 @@ ${slip.textSample}
                 }
             } else if (tabName === 'insights') {
                 document.getElementById('tab-insights').classList.remove('hidden');
+                playNavigationEntry(document.getElementById('tab-insights'));
                 // 🔧 FIX: ซิงค์ billingMonth ก่อน render เพื่อให้ใช้รอบบัญชีล่าสุด
                 const insightsBillingVal = document.getElementById('insightsBillingMonth')?.value;
                 if (insightsBillingVal) {
