@@ -49455,6 +49455,7 @@ const KIOSK_AUTO_CONFIRM_SCORE = 1 - FACE_SCAN_MATCH_MAX_DIST; // ใช้ร�
 const kiosk = {
     loopOn: false,
     modelsStarted: false,
+    detectorReady: false,
     busy: false,           // กำลัง verify
     submitting: false,
     phase: 'idle',         // idle → blink → verify / prompt
@@ -49478,6 +49479,7 @@ const kiosk = {
     lastScoreAt: 0,        // throttle inference descriptor และคำนวณ % ความแม่นยำ
     liveScore: 0,          // 1 - ระยะห่างล่าสุด (0..1)
     wasBlocked: false,
+    missingBoxWarned: false,
     idleHintShown: false,
     readyHintShown: false
 };
@@ -49941,21 +49943,29 @@ async function kioskLoop() {
     }
 
     // เตรียมโมเดล (ครั้งแรกเท่านั้น)
-    if (!window.faceapi && !kiosk.modelsStarted) {
+    if (!kiosk.modelsStarted && !kiosk.detectorReady) {
         kiosk.modelsStarted = true;
-        ensureFaceModels().catch((e) => console.warn('[Kiosk] model load:', e));
+        ensureFaceModels((index, total, name) => {
+            if (name === 'FaceLandmark68') kiosk.detectorReady = true;
+        }).then(() => {
+            kiosk.detectorReady = true;
+        }).catch((e) => console.warn('[Kiosk] model load:', e));
         kioskStatus('กำลังโหลดระบบจดจำใบหน้า…', '');
         setTimeout(kioskLoop, 600);
         return;
     }
     const video = kioskEl('video-feed');
-    if (!video || video.readyState < 2 || !window.faceapi) {
+    if (!window.faceapi || !kiosk.detectorReady) {
+        setTimeout(kioskLoop, 200);
+        return;
+    }
+    if (!video || video.readyState < 2) {
         setTimeout(kioskLoop, 400);
         return;
     }
 
     // โมเดลพร้อมแล้ว → อัปเดตข้อความ (กัน "กำลังโหลด…" ค้างอยู่ตลอด)
-    if (!kiosk.readyHintShown) {
+    if (faceEnrollState.modelsReady && !kiosk.readyHintShown) {
         kiosk.readyHintShown = true;
         kioskStatus('มองตรงกล้องเพื่อสแกนลงเวลาอัตโนมัติ', '', true);
     }
@@ -49965,12 +49975,14 @@ async function kioskLoop() {
 
     let det = null;
     const scanNow = performance.now();
-    const descriptorDue = kiosk.phase === 'idle'
+    const descriptorDue = faceEnrollState.modelsReady
+        && kiosk.phase === 'idle'
         && kiosk.enrolledCount !== 0
         && scanNow - kiosk.lastScoreAt >= 350;
-    const landmarksDue = descriptorDue
-        || kiosk.phase === 'blink'
-        || (kiosk.enrolledCount === 0 && scanNow - kiosk.lastLandmarkAt >= 300);
+    const landmarksDue = faceEnrollState.modelsReady
+        && (descriptorDue
+            || kiosk.phase === 'blink'
+            || (kiosk.enrolledCount === 0 && scanNow - kiosk.lastLandmarkAt >= 300));
     try {
         // ตรวจจับกรอบทุกลูป แต่คำนวณ landmarks/descriptor เฉพาะเมื่อจำเป็น
         let detectionTask = window.faceapi
@@ -49992,11 +50004,22 @@ async function kioskLoop() {
         setTimeout(kioskLoop, 170);
         return;
     }
+    const faceBox = (det.detection && det.detection.box) || det.box;
+    if (!faceBox) {
+        if (!kiosk.missingBoxWarned) {
+            kiosk.missingBoxWarned = true;
+            console.warn('[Kiosk] face detector returned no bounding box');
+        }
+        drawLiveFaceBox(video, overlay, null);
+        setTimeout(kioskLoop, 170);
+        return;
+    }
+    kiosk.missingBoxWarned = false;
     // flipped=true เมื่อกล้องหน้า (จอ mirror ตาม video) — กรอบต้องพลิกตาม เพื่อให้ตรงกับภาพที่เห็น
-    drawLiveFaceBox(video, overlay, det.detection.box, '#34d399', cameraMode === 'user', kioskLiveLabel());
+    drawLiveFaceBox(video, overlay, faceBox, '#34d399', cameraMode === 'user', kioskLiveLabel());
     kiosk.lastFaceSeenAt = now;
 
-    const sharp = computeFaceSharpness(video, det.detection.box);
+    const sharp = computeFaceSharpness(video, faceBox);
     const cnt = await kioskLoadOwnDescs(false);
 
     // ── ยังไม่ลงทะเบียน → การ์ดเชิญลงทะเบียนทันที ──
