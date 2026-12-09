@@ -49463,6 +49463,7 @@ const kiosk = {
     stableFrames: 0,
     blinkAt: 0,
     blinkClosed: false,
+    lastLandmarkAt: 0,
     cooldownUntil: 0,      // performance.now() — กันสแกนซ้ำถี่เกิน (90 วิ)
     lastFaceSeenAt: 0,     // เฟรมล่าสุดที่เห็นหน้า (อัปเดตทุกเฟรม)
     lastPunchAt: 0,        // performance.now() ตอนลงเวลาสำเร็จ — หลังนี้ต้องหันหน้าออก ≥10 วิ ถึงสแกนซ้ำได้
@@ -49934,6 +49935,10 @@ async function kioskLoop() {
         setTimeout(kioskLoop, 600);
         return;
     }
+    if (kiosk.busy) {
+        setTimeout(kioskLoop, 300);
+        return;
+    }
 
     // เตรียมโมเดล (ครั้งแรกเท่านั้น)
     if (!window.faceapi && !kiosk.modelsStarted) {
@@ -49959,20 +49964,25 @@ async function kioskLoop() {
     if (!kiosk.gpsStarted) { kiosk.gpsStarted = true; kioskFetchGps(); }
 
     let det = null;
+    const scanNow = performance.now();
     const descriptorDue = kiosk.phase === 'idle'
         && kiosk.enrolledCount !== 0
-        && performance.now() - kiosk.lastScoreAt >= 350;
+        && scanNow - kiosk.lastScoreAt >= 350;
+    const landmarksDue = descriptorDue
+        || kiosk.phase === 'blink'
+        || (kiosk.enrolledCount === 0 && scanNow - kiosk.lastLandmarkAt >= 300);
     try {
-        // ตรวจจับกรอบ/landmarks ทุกลูป แต่คำนวณ descriptor เฉพาะรอบเทียบตัวตน
+        // ตรวจจับกรอบทุกลูป แต่คำนวณ landmarks/descriptor เฉพาะเมื่อจำเป็น
         let detectionTask = window.faceapi
-            .detectSingleFace(video, new window.faceapi.TinyFaceDetectorOptions({ inputSize: FACE_DETECT_WATCH_SIZE, scoreThreshold: 0.5 }))
-            .withFaceLandmarks();
+            .detectSingleFace(video, new window.faceapi.TinyFaceDetectorOptions({ inputSize: FACE_DETECT_WATCH_SIZE, scoreThreshold: 0.5 }));
+        if (landmarksDue) detectionTask = detectionTask.withFaceLandmarks();
         if (descriptorDue) detectionTask = detectionTask.withFaceDescriptor();
         det = await detectionTask;
     } catch (e) { /* ข้ามเฟรม */ }
     if (!kiosk.loopOn) return;
 
     const now = performance.now();
+    if (det && det.landmarks) kiosk.lastLandmarkAt = now;
     if (det && det.descriptor) kiosk.lastScoreAt = now;
     const overlay = kioskEl('kiosk-face-overlay');
     if (!det) {
@@ -49985,14 +49995,17 @@ async function kioskLoop() {
     // flipped=true เมื่อกล้องหน้า (จอ mirror ตาม video) — กรอบต้องพลิกตาม เพื่อให้ตรงกับภาพที่เห็น
     drawLiveFaceBox(video, overlay, det.detection.box, '#34d399', cameraMode === 'user', kioskLiveLabel());
     kiosk.lastFaceSeenAt = now;
-    if (kiosk.busy) { setTimeout(kioskLoop, 250); return; }
 
     const sharp = computeFaceSharpness(video, det.detection.box);
-    const ear = faceScanAvgEar(det);
     const cnt = await kioskLoadOwnDescs(false);
 
     // ── ยังไม่ลงทะเบียน → การ์ดเชิญลงทะเบียนทันที ──
     if (cnt === 0) {
+        if (!det.landmarks) {
+            setTimeout(kioskLoop, 220);
+            return;
+        }
+        const ear = faceScanAvgEar(det);
         if (kiosk.phase !== 'prompt') kioskSetPhase('prompt');
         if (sharp >= FACE_ENROLL_SHARPNESS_MIN && ear >= FACE_SCAN_EAR_OPEN) {
             kiosk.stableFrames++;
@@ -50024,16 +50037,26 @@ async function kioskLoop() {
             setTimeout(kioskLoop, 400);
             return;
         }
-        if (sharp >= FACE_ENROLL_SHARPNESS_MIN && ear >= FACE_SCAN_EAR_OPEN) {
-            if (det.descriptor) kioskScoreLiveFromDetection(det);
-            if (kiosk.liveScore >= KIOSK_AUTO_CONFIRM_SCORE) {
-                kiosk.stableFrames = Math.min(2, kiosk.stableFrames + 1);
-                if (kiosk.stableFrames >= 2 && det.descriptor) {
+        if (sharp >= FACE_ENROLL_SHARPNESS_MIN) {
+            if (det.descriptor && det.landmarks) {
+                const ear = faceScanAvgEar(det);
+                if (ear >= FACE_SCAN_EAR_OPEN) {
+                    kioskScoreLiveFromDetection(det);
+                    if (kiosk.liveScore >= KIOSK_AUTO_CONFIRM_SCORE) {
+                        kiosk.stableFrames = Math.min(2, kiosk.stableFrames + 1);
+                        if (kiosk.stableFrames >= 2) {
+                            kiosk.stableFrames = 0;
+                            await kioskShowConfirmFromLive(video, det);
+                        }
+                    } else {
+                        kiosk.stableFrames = 0;
+                    }
+                } else {
                     kiosk.stableFrames = 0;
-                    await kioskShowConfirmFromLive(video, det);
+                    kiosk.liveScore = 0;
                 }
             } else {
-                kiosk.stableFrames = 0;
+                // Keep the last match while waiting for the next descriptor pass.
             }
         } else {
             kiosk.stableFrames = 0;
@@ -50045,6 +50068,11 @@ async function kioskLoop() {
 
     // ── รอการกะพริบตา (Active Liveness) ──
     if (kiosk.phase === 'blink') {
+        if (!det.landmarks) {
+            setTimeout(kioskLoop, 130);
+            return;
+        }
+        const ear = faceScanAvgEar(det);
         if (now - kiosk.blinkAt > FACE_SCAN_BLINK_LIMIT_MS) {
             kioskSetPhase('idle');
             kioskStatus('⏱️ ไม่เห็นการกะพริบตา — มองตรงกล้องแล้วกะพริบตาชัดๆ อีกครั้ง', 'warn');
