@@ -49472,6 +49472,14 @@ const KIOSK_AUTO_CONFIRM_SCORE = 1 - FACE_SCAN_MATCH_MAX_DIST; // ใช้ร�
 
 let kioskLumaCanvas = null;
 let kioskLumaContext = null;
+function kioskLightingModeForLuma(averageLuma, currentMode) {
+    if (currentMode === 'low' && averageLuma < 75) return 'low';
+    if (currentMode === 'bright' && averageLuma > 185) return 'bright';
+    if (averageLuma < 65) return 'low';
+    if (averageLuma > 195) return 'bright';
+    return 'normal';
+}
+
 function kioskMeasureAverageLuma(video) {
     if (!kioskLumaCanvas) {
         kioskLumaCanvas = document.createElement('canvas');
@@ -49494,6 +49502,8 @@ const kiosk = {
     modelsStarted: false,
     detectorReady: false,
     detectorOptions: { normal: null, challengingLight: null },
+    modelRetryCount: 0,
+    modelRetryAt: 0,
     lastLumaAt: 0,
     averageLuma: null,
     lightingMode: 'normal',
@@ -49986,12 +49996,27 @@ async function kioskLoop() {
 
     // เตรียมโมเดล (ครั้งแรกเท่านั้น)
     if (!kiosk.modelsStarted && !kiosk.detectorReady) {
+        const retryDelay = kiosk.modelRetryAt - performance.now();
+        if (retryDelay > 0) {
+            setTimeout(kioskLoop, Math.min(600, retryDelay));
+            return;
+        }
         kiosk.modelsStarted = true;
         ensureFaceModels((index, total, name) => {
             if (name === 'FaceLandmark68') kiosk.detectorReady = true;
         }).then(() => {
             kiosk.detectorReady = true;
-        }).catch((e) => console.warn('[Kiosk] model load:', e));
+            kiosk.modelRetryCount = 0;
+            kiosk.modelRetryAt = 0;
+        }).catch((e) => {
+            kiosk.detectorReady = false;
+            kiosk.modelsStarted = false;
+            kiosk.modelRetryCount++;
+            const delay = Math.min(30000, 1000 * Math.pow(2, Math.min(5, kiosk.modelRetryCount - 1)));
+            kiosk.modelRetryAt = performance.now() + delay;
+            console.warn('[Kiosk] model load failed; retry scheduled:', e, delay);
+            kioskStatus('โหลดระบบสแกนไม่สำเร็จ กำลังลองใหม่อีกครั้ง…', 'warn');
+        });
         kioskStatus('กำลังโหลดระบบจดจำใบหน้า…', '');
         setTimeout(kioskLoop, 600);
         return;
@@ -50021,9 +50046,7 @@ async function kioskLoop() {
         kiosk.lastLumaAt = scanNow;
         try {
             kiosk.averageLuma = kioskMeasureAverageLuma(video);
-            kiosk.lightingMode = kiosk.averageLuma < 65
-                ? 'low'
-                : (kiosk.averageLuma > 195 ? 'bright' : 'normal');
+            kiosk.lightingMode = kioskLightingModeForLuma(kiosk.averageLuma, kiosk.lightingMode);
             kiosk.lumaWarningLogged = false;
         } catch (e) {
             if (!kiosk.lumaWarningLogged) {
@@ -50133,7 +50156,16 @@ async function kioskLoop() {
                         kiosk.stableFrames = Math.min(2, kiosk.stableFrames + 1);
                         if (kiosk.stableFrames >= 2) {
                             kiosk.stableFrames = 0;
-                            await kioskShowConfirmFromLive(video, det);
+                            try {
+                                await kioskShowConfirmFromLive(video, det);
+                            } catch (e) {
+                                console.error('[Kiosk] live confirmation preparation failed:', e);
+                                kioskConfirmCard(false);
+                                kiosk.verify = null;
+                                kiosk.busy = false;
+                                kioskSetPhase('idle');
+                                kioskStatus('❌ เตรียมข้อมูลยืนยันไม่สำเร็จ — มองกล้องแล้วลองอีกครั้ง', 'err');
+                            }
                         }
                     } else {
                         kiosk.stableFrames = 0;
@@ -50169,7 +50201,16 @@ async function kioskLoop() {
         if (!kiosk.blinkClosed && ear <= FACE_SCAN_EAR_CLOSED) kiosk.blinkClosed = true;
         if (kiosk.blinkClosed && ear >= FACE_SCAN_EAR_OPEN) {
             kioskStatus('✅ ตรวจการกะพริบตาผ่าน — กำลังยืนยันใบหน้า…', 'ok');
-            await kioskVerifyAndRecord(video);
+            try {
+                await kioskVerifyAndRecord(video);
+            } catch (e) {
+                console.error('[Kiosk] liveness verification preparation failed:', e);
+                kioskConfirmCard(false);
+                kiosk.verify = null;
+                kiosk.busy = false;
+                kioskSetPhase('idle');
+                kioskStatus('❌ เตรียมข้อมูลยืนยันไม่สำเร็จ — มองกล้องแล้วลองอีกครั้ง', 'err');
+            }
             setTimeout(kioskLoop, 250);
             return;
         }
