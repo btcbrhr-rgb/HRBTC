@@ -16,7 +16,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700;800&family=Noto+Sans+Thai:wght@400;600;700&family=Kanit:wght@300;400;500;600;700;800&display=swap">
-    <title>บุรีรัมย์ธงชัยก่อสร้าง | ระบบบริการตนเองพนักงาน</title>
+    <title>HRBTC - ระบบบริหารทรัพยากรบุคคล</title>
     <!-- App PNG favicon matching PWA manifest icon -->
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
     <link rel="shortcut icon" type="image/png" href="/icons/icon-192.png">
@@ -1278,6 +1278,54 @@
 
         #app, #admin-app {
             background: transparent;
+        }
+
+        #main-content.attendance-layout {
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+        }
+        #main-content.attendance-layout > #page-attendance:not(.hidden) {
+            display: flex;
+            flex: 1 1 0%;
+            flex-direction: column;
+            min-height: 0;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+        }
+        #page-attendance .attendance-topbar {
+            padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
+        }
+        #page-attendance .attendance-camera-stage {
+            flex: 1 1 0%;
+            min-height: 180px;
+        }
+        #page-attendance.attendance-photo-captured .attendance-camera {
+            flex: 0 0 auto;
+        }
+        #page-attendance.attendance-photo-captured .attendance-camera-stage {
+            flex: 0 0 220px;
+        }
+        @media (max-height: 640px) {
+            #page-attendance .attendance-camera-stage { min-height: 164px; }
+            #page-attendance.attendance-photo-captured .attendance-camera-stage { flex-basis: 144px; }
+        }
+        @media (max-height: 420px) {
+            #page-attendance .attendance-topbar {
+                padding-top: calc(0.25rem + env(safe-area-inset-top, 0px));
+                padding-bottom: 0.25rem;
+            }
+            #page-attendance .attendance-camera > .order-1,
+            #page-attendance .attendance-camera > .order-2 {
+                padding-top: 0;
+                padding-bottom: 0;
+            }
+            #page-attendance .attendance-camera-stage { min-height: 164px; }
+            #page-attendance.attendance-photo-captured .attendance-camera-stage { flex-basis: 96px; }
+            #kiosk-scan-status {
+                padding-top: 6px !important;
+                padding-bottom: 6px !important;
+            }
         }
 
         /* Keep every admin tab aligned directly below the shared topbar. */
@@ -2685,7 +2733,7 @@
                 <div class="text-center space-y-2">
                     <i class="fa-solid fa-building text-4xl text-white mb-2" style="filter: drop-shadow(0 4px 12px rgba(255,255,255,0.3));"></i>
                     <h2 id="company-name" class="text-xl font-bold text-white tracking-tight" style="text-shadow: 0 2px 8px rgba(0,0,0,0.2);">บริษัท บุรีรัมย์ธงชัยก่อสร้าง จำกัด</h2>
-                    <p class="text-xs" style="color: rgba(255,255,255,0.7);">ระบบบริการตนเองพนักงาน · บันทึกเวลา ลา เบิกเงินล่วงหน้า และสลิป</p>
+                    <p class="text-xs" style="color: rgba(255,255,255,0.7);">ระบบบริหารทรัพยากรบุคคล · บันทึกเวลา ลา เบิกเงินล่วงหน้า และสลิป</p>
                 </div>
 
                 <!-- ฟอร์มล็อกอิน -->
@@ -3198,7 +3246,7 @@
             <!-- ============================================== -->
             <section id="page-attendance" class="hidden" style="flex-direction:column;flex:1;min-height:0;">
                 <!-- Compact Top Bar: Project + Time + GPS -->
-                <div class="shrink-0 bg-white px-4 py-3">
+                <div class="attendance-topbar shrink-0 bg-white px-4 py-3">
                     <div class="flex items-center gap-3">
                         <div class="flex-1 min-w-0">
                             <label class="text-[9px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5"><i class="fa-solid fa-map-pin text-rose-500"></i> โครงการ</label>
@@ -3219,27 +3267,44 @@
                 </div>
 
                 <!-- Camera Section (Full Screen) -->
-                <div class="flex-1 min-h-0 relative bg-slate-900 flex flex-col">
-                    <video id="video-feed" autoplay class="w-full h-full object-cover"></video>
-                    <canvas id="photo-canvas" class="hidden w-full h-full object-cover"></canvas>
+                <div class="attendance-camera flex-1 min-h-0 relative bg-white flex flex-col">
+                    <div class="attendance-camera-stage order-5 relative min-h-0 overflow-hidden bg-slate-900">
+                    <video id="video-feed" autoplay class="absolute inset-0 w-full h-full object-cover"></video>
+                    <canvas id="photo-canvas" class="hidden absolute inset-0 w-full h-full object-cover"></canvas>
                     <img id="photo-preview" class="absolute inset-0 w-full h-full object-cover hidden" alt="Preview Image">
                     <!-- Phase 7: overlay กรอบใบหน้าแบบเรียลไทม์บนกล้องหลัก -->
                     <canvas id="kiosk-face-overlay" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;"></canvas>
+                    <div id="kiosk-project-warning" class="absolute top-3 left-3 right-3 z-20" role="status" aria-live="polite" style="display:none;border-radius:14px;padding:10px 14px;box-shadow:0 4px 16px rgba(0,0,0,0.3);">
+                        <p id="kiosk-project-warning-text" style="color:white;font-size:12px;font-weight:800;text-align:center;line-height:1.5;"></p>
+                    </div>
+                    <div class="absolute bottom-4 left-0 right-0 flex justify-center z-10">
+                        <button onclick="capturePhoto()" aria-label="ถ่ายภาพหลักฐานการลงเวลา" class="btn-press" style="width:68px;height:68px;border-radius:50%;background:white;box-shadow:0 4px 20px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;border:4px solid rgba(255,255,255,0.3);cursor:pointer;">
+                            <div style="width:52px;height:52px;border-radius:50%;background:#3b82f6;display:flex;align-items:center;justify-content:center;">
+                                <i class="fa-solid fa-camera" style="color:white;font-size:20px;"></i>
+                            </div>
+                        </button>
+                        <button type="button" onclick="switchCamera()" aria-label="สลับกล้องหน้า/หลัง" title="สลับกล้องหน้า/หลัง" class="btn-press" style="position:absolute;right:calc(50% - 94px);bottom:10px;width:48px;height:48px;border-radius:50%;background:white;box-shadow:0 4px 16px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;border:3px solid rgba(255,255,255,0.3);cursor:pointer;">
+                            <div style="width:36px;height:36px;border-radius:50%;background:#3b82f6;display:flex;align-items:center;justify-content:center;">
+                                <i class="fa-solid fa-arrows-rotate" aria-hidden="true" style="color:white;font-size:15px;"></i>
+                            </div>
+                        </button>
+                    </div>
+                    </div>
                     <!-- Phase 7: แถบสถานะเครื่องสแกนอัตโนมัติ -->
-                    <div id="kiosk-scan-status" style="display:none;position:absolute;left:14px;right:14px;bottom:96px;z-index:15;border-radius:14px;padding:10px 14px;backdrop-filter:blur(8px);box-shadow:0 4px 16px rgba(0,0,0,0.3);">
+                    <div id="kiosk-scan-status" class="order-3 mx-3 my-2 shrink-0" style="display:none;border-radius:14px;padding:10px 14px;backdrop-filter:blur(8px);box-shadow:0 4px 16px rgba(0,0,0,0.3);">
                         <p id="kiosk-scan-status-text" style="color:white;font-size:12px;font-weight:800;text-align:center;line-height:1.5;"></p>
                     </div>
                     <!-- Phase 7: การ์ดเชิญลงทะเบียนเมื่อเจอใบหน้าที่ไม่รู้จัก -->
-                    <div id="kiosk-enroll-card" style="display:none;position:absolute;left:16px;right:16px;top:34%;z-index:16;background:rgba(255,251,235,0.97);border:1px solid #fcd34d;border-radius:16px;padding:14px 16px;box-shadow:0 8px 28px rgba(0,0,0,0.35);backdrop-filter:blur(8px);">
+                    <div id="kiosk-enroll-card" class="order-4 mx-3 my-2 shrink-0" style="display:none;background:rgba(255,251,235,0.97);border:1px solid #fcd34d;border-radius:16px;padding:14px 16px;box-shadow:0 8px 28px rgba(0,0,0,0.35);backdrop-filter:blur(8px);">
                         <p style="font-size:13px;font-weight:800;color:#92400e;">🙂 พบใบหน้า แต่ยังไม่พบในฐานข้อมูล</p>
                         <p style="font-size:10px;color:#78350f;margin:6px 0 10px 0;line-height:1.6;">ระบบสแกนอัตโนมัติต้องมีใบหน้าของคุณลงทะเบียนก่อน ใช้เวลาประมาณ 3 วินาที — ลงทะเบียนเลยไหม?</p>
                         <div style="display:flex;gap:8px;">
-                            <button type="button" onclick="kioskEnrollLater()" style="flex:1;background:#e2e8f0;color:#334155;border:none;border-radius:12px;padding:10px;font-size:12px;font-weight:800;cursor:pointer;">ไว้ทีหลัง</button>
-                            <button type="button" onclick="kioskEnrollNow()" style="flex:2;background:linear-gradient(135deg,#0891b2,#0e7490);color:white;border:none;border-radius:12px;padding:10px;font-size:12px;font-weight:800;cursor:pointer;"><i class="fa-solid fa-camera" aria-hidden="true"></i> ลงทะเบียนใบหน้าทันที</button>
+                            <button type="button" onclick="kioskEnrollLater()" style="flex:1;min-height:44px;background:#e2e8f0;color:#334155;border:none;border-radius:12px;padding:10px;font-size:12px;font-weight:800;cursor:pointer;">ไว้ทีหลัง</button>
+                            <button type="button" onclick="kioskEnrollNow()" style="flex:2;min-height:44px;background:linear-gradient(135deg,#0891b2,#0e7490);color:white;border:none;border-radius:12px;padding:10px;font-size:12px;font-weight:800;cursor:pointer;"><i class="fa-solid fa-camera" aria-hidden="true"></i> ลงทะเบียนใบหน้าทันที</button>
                         </div>
                     </div>
                     <!-- Phase 7.1: การ์ดยืนยันข้อมูลก่อนส่งเข้าระบบนำเข้าเวลา -->
-                    <div id="kiosk-confirm-card" style="display:none;position:absolute;left:10px;right:10px;top:8%;z-index:17;max-height:88%;overflow-y:auto;background:rgba(15,23,42,0.97);border:1px solid rgba(52,211,153,0.45);border-radius:18px;padding:14px 16px;box-shadow:0 10px 34px rgba(0,0,0,0.45);backdrop-filter:blur(10px);">
+                    <div id="kiosk-confirm-card" class="order-4 mx-3 my-2 shrink-0" style="display:none;max-height:60vh;overflow-y:auto;background:rgba(15,23,42,0.97);border:1px solid rgba(52,211,153,0.45);border-radius:18px;padding:14px 16px;box-shadow:0 10px 34px rgba(0,0,0,0.45);backdrop-filter:blur(10px);">
                         <p style="font-size:13px;font-weight:800;color:#6ee7b7;text-align:center;margin-bottom:10px;"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ตรวจสอบข้อมูลก่อนบันทึก</p>
                         <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
                             <img id="kiosk-confirm-photo" alt="ภาพใบหน้า" style="width:64px;height:64px;border-radius:50%;object-fit:cover;border:2px solid rgba(52,211,153,0.6);flex-shrink:0;background:#334155;">
@@ -3255,44 +3320,29 @@
                         </div>
                         <p style="font-size:9px;color:#94a3b8;line-height:1.6;margin-bottom:10px;">หลังยืนยัน ระบบจะส่งเวลาเข้าระบบนำเข้า (ระบบสรุปให้ว่าเป็นเข้า/ออก) และเก็บภาพหลักฐานชั่วคราว 90 วัน ดูได้เฉพาะ HR/Admin ตาม PDPA</p>
                         <div style="display:flex;gap:8px;">
-                            <button type="button" onclick="kioskConfirmNo()" style="flex:1;background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);border-radius:12px;padding:11px;font-size:12px;font-weight:800;cursor:pointer;">↻ สแกนใหม่</button>
-                            <button type="button" onclick="kioskConfirmYes()" style="flex:2;background:linear-gradient(135deg,#15803D,#047857);color:white;border:none;border-radius:12px;padding:11px;font-size:12px;font-weight:800;cursor:pointer;"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ยืนยันและส่งเข้าระบบนำเข้า</button>
+                            <button type="button" onclick="kioskConfirmNo()" style="flex:1;min-height:44px;background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);border-radius:12px;padding:11px;font-size:12px;font-weight:800;cursor:pointer;">↻ สแกนใหม่</button>
+                            <button type="button" onclick="kioskConfirmYes()" style="flex:2;min-height:44px;background:linear-gradient(135deg,#15803D,#047857);color:white;border:none;border-radius:12px;padding:11px;font-size:12px;font-weight:800;cursor:pointer;"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ยืนยันและส่งเข้าระบบนำเข้า</button>
                         </div>
                     </div>
-                    <!-- Top Overlay: Camera label + Switch button -->
-                    <div class="absolute top-3 left-3 right-3 flex justify-between items-center z-10">
-                        <span id="camera-label" style="font-size:10px;color:rgba(255,255,255,0.7);background:rgba(0,0,0,0.3);padding:3px 10px;border-radius:20px;">กล้องหน้า</span>
-                        <button onclick="switchCamera()" style="font-size:10px;color:rgba(255,255,255,0.8);background:rgba(0,0,0,0.3);padding:3px 10px;border-radius:20px;border:none;cursor:pointer;">
-                            <i class="fa-solid fa-arrows-rotate" style="margin-right:4px;"></i>สลับ
-                        </button>
-                    </div>
+                    <span id="camera-label" class="sr-only" role="status" aria-live="polite">กล้องหน้า</span>
 
                     <!-- Phase 3+5: Face Enrollment Chip + Manager-Scan Chip (Auto-Capture) -->
-                    <div class="absolute top-[52px] left-0 right-0 z-10 flex justify-center pointer-events-none" style="gap:8px;">
+                    <div class="order-2 shrink-0 grid grid-cols-2 gap-2 bg-white px-3 py-2">
                         <button id="face-enroll-chip" type="button" onclick="openFaceEnrollmentModal()" title="ลงทะเบียนใบหน้าสำหรับระบบสแกนลงเวลา"
-                            style="pointer-events:auto;font-size:10px;color:rgba(255,255,255,0.92);background:rgba(15,23,42,0.55);border:1px solid rgba(255,255,255,0.18);padding:4px 12px;border-radius:20px;backdrop-filter:blur(4px);cursor:pointer;display:flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(0,0,0,0.25);">
+                            style="min-height:44px;font-size:10px;color:#ffffff;background:#0f172a;border:1px solid #334155;padding:8px 10px;border-radius:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;line-height:1.3;">
                             <i class="fa-solid fa-id-card" style="color:#93c5fd;"></i>
                             <span>ตั้งค่าระบบสแกนใบหน้า</span>
                             <span id="face-enroll-chip-status" style="font-weight:700;"></span>
                         </button>
                         <button id="face-manager-chip" type="button" onclick="openFaceManagerModal()" title="หัวหน้าสแกนใบหน้าให้ลูกน้อง (1:N)"
-                            style="pointer-events:auto;font-size:10px;color:rgba(255,255,255,0.92);background:rgba(15,23,42,0.55);border:1px solid rgba(255,255,255,0.18);padding:4px 12px;border-radius:20px;backdrop-filter:blur(4px);cursor:pointer;display:flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(0,0,0,0.25);">
+                            style="min-height:44px;font-size:10px;color:#ffffff;background:#0f172a;border:1px solid #334155;padding:8px 10px;border-radius:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;line-height:1.3;">
                             <i class="fa-solid fa-users" style="color:#fcd34d;"></i>
                             <span>ลงเวลาให้ทีม</span>
                         </button>
                     </div>
 
-                    <!-- Center: Capture Button -->
-                    <div class="absolute bottom-6 left-0 right-0 flex justify-center z-10">
-                        <button onclick="capturePhoto()" class="btn-press" style="width:68px;height:68px;border-radius:50%;background:white;box-shadow:0 4px 20px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;border:4px solid rgba(255,255,255,0.3);cursor:pointer;">
-                            <div style="width:52px;height:52px;border-radius:50%;background:#3b82f6;display:flex;align-items:center;justify-content:center;">
-                                <i class="fa-solid fa-camera" style="color:white;font-size:20px;"></i>
-                            </div>
-                        </button>
-                    </div>
-
                     <!-- GPS Info (hidden by default, shown after capture) -->
-                    <div id="gps-info-overlay" class="absolute bottom-24 left-3 right-3 z-10 hidden">
+                    <div id="gps-info-overlay" class="order-6 mx-3 my-2 shrink-0 hidden">
                         <div style="background:rgba(0,0,0,0.6);backdrop-filter:blur(8px);border-radius:12px;padding:10px 14px;">
                             <div style="display:flex;align-items:center;justify-content:space-between;">
                                 <div style="display:flex;align-items:center;gap:6px;">
@@ -4403,7 +4453,8 @@
     <div id="post-login-mode-selection"
         class="hidden fixed inset-0 z-[70] flex min-h-screen flex-col overflow-y-auto bg-slate-50 text-slate-800"
         role="dialog" aria-modal="true" aria-labelledby="post-login-mode-title" tabindex="-1">
-        <header class="flex min-h-14 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
+        <header class="flex min-h-14 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6"
+            style="padding-top: max(0.75rem, env(safe-area-inset-top, 0px));">
             <div class="text-sm font-extrabold tracking-tight text-sky-950">HRBTC <span class="font-medium text-slate-500">· ระบบบริหารทรัพยากรบุคคล</span></div>
             <div class="flex items-center gap-3">
                 <div class="hidden text-right sm:block">
@@ -4419,42 +4470,43 @@
             </div>
         </header>
 
-        <main class="flex flex-1 items-center justify-center px-4 py-10 sm:px-6">
+        <main class="flex flex-1 items-center justify-center px-4 py-4 sm:px-6 sm:py-10">
             <div class="w-full max-w-5xl">
-                <div class="mx-auto mb-7 max-w-2xl text-center">
+                <div class="mx-auto mb-4 max-w-2xl text-center sm:mb-7">
                     <span class="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-800">
                         <i class="fa-solid fa-circle-check text-teal-600" aria-hidden="true"></i>
                         เข้าสู่ระบบสำเร็จ
                         <span aria-hidden="true">·</span>
                         <span id="post-login-mode-emp-id"></span>
                     </span>
-                    <h1 id="post-login-mode-title" class="mt-4 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+                    <h1 id="post-login-mode-title" class="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 sm:mt-4 sm:text-3xl">
                         สวัสดี, <span id="post-login-mode-name"></span>
                     </h1>
                     <p class="mt-2 text-sm leading-6 text-slate-500">
-                        เลือกโหมดที่ต้องการใช้งาน คุณสามารถสลับโหมดได้ภายหลัง
+                        <span class="hidden sm:inline">เลือกโหมดที่ต้องการใช้งาน คุณสามารถสลับโหมดได้ภายหลัง</span>
+                        <span class="sm:hidden">แตะไอคอนเพื่อเลือกโหมด</span>
                     </p>
                 </div>
 
-                <div class="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
+                <div class="hidden w-full grid-cols-1 gap-4 md:grid md:grid-cols-2 md:gap-5">
                     <section class="relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-shadow hover:shadow-lg">
                         <div class="h-1 bg-teal-500"></div>
-                        <div class="flex flex-1 flex-col p-5 sm:p-6">
+                        <div class="flex flex-1 flex-col p-4 sm:p-6">
                             <div class="flex items-start justify-between gap-3">
-                                <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-50 text-lg text-teal-700" aria-hidden="true">
+                                <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50 text-lg text-teal-700 sm:h-11 sm:w-11" aria-hidden="true">
                                     <i class="fa-solid fa-user-clock"></i>
                                 </span>
                                 <span class="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800">Self-Service</span>
                             </div>
-                            <h2 class="mt-4 text-lg font-extrabold text-slate-900">โหมดพนักงาน <span class="text-sm font-semibold text-slate-400">(Employee)</span></h2>
+                            <h2 class="mt-3 text-lg font-extrabold text-slate-900 sm:mt-4">โหมดพนักงาน <span class="text-sm font-semibold text-slate-400">(Employee)</span></h2>
                             <p class="mt-1 text-sm leading-6 text-slate-500">พื้นที่บริการตนเองสำหรับพนักงาน เพื่อจัดการข้อมูลส่วนตัวและงานประจำวัน</p>
-                            <ul class="mt-4 flex-1 space-y-2 text-xs leading-5 text-slate-600">
+                            <ul class="mt-4 hidden flex-1 space-y-2 text-xs leading-5 text-slate-600 sm:block">
                                 <li class="flex gap-2"><i class="fa-solid fa-circle-check mt-0.5 text-teal-600" aria-hidden="true"></i><span>ลงเวลาเข้า-ออกงาน และดูประวัติการทำงาน</span></li>
                                 <li class="flex gap-2"><i class="fa-solid fa-circle-check mt-0.5 text-teal-600" aria-hidden="true"></i><span>ยื่นใบลา ขออนุมัติ OT และเบิกเงินล่วงหน้า</span></li>
                                 <li class="flex gap-2"><i class="fa-solid fa-circle-check mt-0.5 text-teal-600" aria-hidden="true"></i><span>ดูสลิปเงินเดือนและสิทธิประโยชน์</span></li>
                             </ul>
                             <button type="button" onclick="selectPostLoginMode('employee')"
-                                class="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 text-sm font-bold text-white transition-colors hover:bg-teal-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2">
+                                class="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 text-sm font-bold text-white transition-colors hover:bg-teal-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2 sm:mt-5">
                                 เข้าใช้งานโหมดพนักงาน <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
                             </button>
                         </div>
@@ -4462,30 +4514,52 @@
 
                     <section class="relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-shadow hover:shadow-lg">
                         <div class="h-1 bg-sky-900"></div>
-                        <div class="flex flex-1 flex-col p-5 sm:p-6">
+                        <div class="flex flex-1 flex-col p-4 sm:p-6">
                             <div class="flex items-start justify-between gap-3">
-                                <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-50 text-lg text-sky-900" aria-hidden="true">
+                                <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-lg text-sky-900 sm:h-11 sm:w-11" aria-hidden="true">
                                     <i class="fa-solid fa-building"></i>
                                 </span>
                                 <span class="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-900">Management &amp; Admin</span>
                             </div>
-                            <h2 class="mt-4 text-lg font-extrabold text-slate-900">โหมด Office <span class="text-sm font-semibold text-slate-400">(Back-Office)</span></h2>
+                            <h2 class="mt-3 text-lg font-extrabold text-slate-900 sm:mt-4">โหมด Office <span class="text-sm font-semibold text-slate-400">(Back-Office)</span></h2>
                             <p class="mt-1 text-sm leading-6 text-slate-500">ระบบบริหารจัดการสำหรับหัวหน้างานและฝ่ายบุคคล ตามสิทธิ์ที่ได้รับ</p>
-                            <ul class="mt-4 flex-1 space-y-2 text-xs leading-5 text-slate-600">
+                            <ul class="mt-4 hidden flex-1 space-y-2 text-xs leading-5 text-slate-600 sm:block">
                                 <li class="flex gap-2"><i class="fa-solid fa-circle-check mt-0.5 text-sky-800" aria-hidden="true"></i><span>อนุมัติคำขอและใบลาของพนักงาน</span></li>
                                 <li class="flex gap-2"><i class="fa-solid fa-circle-check mt-0.5 text-sky-800" aria-hidden="true"></i><span>จัดการข้อมูลพนักงานและตารางงาน</span></li>
                                 <li class="flex gap-2"><i class="fa-solid fa-circle-check mt-0.5 text-sky-800" aria-hidden="true"></i><span>ดูรายงานและจัดการข้อมูลตามสิทธิ์</span></li>
                             </ul>
                             <button type="button" onclick="selectPostLoginMode('admin')"
-                                class="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sky-950 px-4 text-sm font-bold text-white transition-colors hover:bg-sky-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-800 focus-visible:ring-offset-2">
+                                class="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sky-950 px-4 text-sm font-bold text-white transition-colors hover:bg-sky-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-800 focus-visible:ring-offset-2 sm:mt-5">
                                 เข้าใช้งานโหมด Office <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
                             </button>
                         </div>
                     </section>
                 </div>
+
+                <div id="post-login-mode-mobile-launcher" class="mx-auto grid w-full max-w-sm grid-cols-2 gap-3 md:hidden">
+                    <button id="post-login-mode-mobile-employee" type="button"
+                        onclick="selectPostLoginMode('employee')" aria-label="เข้าใช้งานโหมดพนักงาน"
+                        class="flex min-h-[148px] flex-col items-center justify-center gap-2 rounded-3xl border border-teal-200 bg-white px-2 py-4 text-teal-800 shadow-sm transition-transform hover:shadow-md active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2">
+                        <span class="flex h-16 w-16 items-center justify-center rounded-2xl bg-teal-50 text-3xl text-teal-700" aria-hidden="true">
+                            <i class="fa-solid fa-user-clock"></i>
+                        </span>
+                        <span class="text-sm font-extrabold">พนักงาน</span>
+                        <span class="text-xs font-medium text-slate-500">Employee</span>
+                    </button>
+                    <button id="post-login-mode-mobile-office" type="button"
+                        onclick="selectPostLoginMode('admin')" aria-label="เข้าใช้งานโหมด Office"
+                        class="flex min-h-[148px] flex-col items-center justify-center gap-2 rounded-3xl border border-sky-200 bg-white px-2 py-4 text-sky-950 shadow-sm transition-transform hover:shadow-md active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-800 focus-visible:ring-offset-2">
+                        <span class="flex h-16 w-16 items-center justify-center rounded-2xl bg-sky-50 text-3xl text-sky-900" aria-hidden="true">
+                            <i class="fa-solid fa-building"></i>
+                        </span>
+                        <span class="text-sm font-extrabold">Office</span>
+                        <span class="text-xs font-medium text-slate-500">Back-Office</span>
+                    </button>
+                </div>
             </div>
         </main>
-        <footer class="border-t border-slate-200 px-4 py-4 text-center text-[11px] text-slate-400">
+        <footer class="border-t border-slate-200 px-4 py-4 text-center text-[11px] text-slate-400"
+            style="padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));">
             © 2026 HRBTC · สงวนลิขสิทธิ์
         </footer>
     </div>
@@ -20771,7 +20845,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     video.srcObject = streamRef;
                     // กล้องหน้า = สะท้อนเหมือนกระจก (mirror) · กล้องหลัง = ภาพตรงตามจริง — กันสับสนทิศทาง
                     video.style.transform = cameraMode === "user" ? "scaleX(-1)" : "none";
-                    document.getElementById("camera-label").textContent = `โหมดกล้อง: ${cameraMode === "user" ? "หน้า" : "หลัง"}`;
+                    const cameraLabel = document.getElementById("camera-label");
+                    if (cameraLabel) {
+                        cameraLabel.textContent = `โหมดกล้อง: ${cameraMode === "user" ? "หน้า" : "หลัง"}`;
+                    }
                 } catch (err) {
                     console.error("Camera Access Error: ", err);
                     const cameraLabel = document.getElementById("camera-label");
@@ -20821,6 +20898,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 preview.src = base64;
                 preview.classList.remove("hidden");
                 video.classList.add("hidden");
+                document.getElementById("page-attendance").classList.add("attendance-photo-captured");
                 // Phase 4: ถ่ายรูปแล้ว → อัปเดตข้อความและแสดงแถวปุ่มลงเวลา
                 const punchRowHint = document.getElementById("attendance-punch-hint");
                 if (punchRowHint) punchRowHint.textContent = "📸 ถ่ายภาพแล้ว — เลือกรายการสแกนเข้า หรือสแกนออก";
@@ -20890,12 +20968,14 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     if (isAttendanceGeofencePending_(res)) {
                         showToast(res.message || "ส่งคำขอตรวจสอบพื้นที่แล้ว — ยังไม่มีการบันทึกเวลา", "warning");
                         preview.classList.add("hidden");
+                        document.getElementById("page-attendance").classList.remove("attendance-photo-captured");
                         document.getElementById("video-feed").classList.remove("hidden");
                         loadAllData();
                         navigateTo("home");
                     } else if (res.status === "success") {
                         showToast(`🎉 ${res.message}`, "success");
                         preview.classList.add("hidden");
+                        document.getElementById("page-attendance").classList.remove("attendance-photo-captured");
                         document.getElementById("video-feed").classList.remove("hidden");
                         loadAllData();
                         navigateTo("home");
@@ -21017,10 +21097,14 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                 // 🆕 Hide/show header for attendance and profile pages
                 const appHeader = document.querySelector('header');
-                const mainEl = document.querySelector('main');
+                const mainEl = document.getElementById('main-content');
+                if (mainEl) mainEl.classList.toggle('attendance-layout', target === 'attendance');
                 if (target === 'attendance' || target === 'profile') {
                     if (appHeader) appHeader.style.display = 'none';
-                    if (mainEl) { mainEl.style.padding = '0'; mainEl.style.overflow = 'auto'; }
+                    if (mainEl) {
+                        mainEl.style.padding = '0';
+                        mainEl.style.overflow = target === 'attendance' ? 'hidden' : 'auto';
+                    }
                 } else {
                     if (appHeader) appHeader.style.display = '';
                     if (mainEl) { mainEl.style.padding = ''; mainEl.style.overflow = ''; }
@@ -49361,19 +49445,32 @@ function kioskCanScan() {
 
 function kioskStatus(html, kind) {
     const box = kioskEl('kiosk-scan-status');
+    const projectWarning = kioskEl('kiosk-project-warning');
+    const background = kind === 'ok' ? 'rgba(4,120,87,0.92)'
+        : kind === 'warn' ? 'rgba(180,83,9,0.92)'
+        : kind === 'err' ? 'rgba(185,28,28,0.92)'
+        : 'rgba(15,23,42,0.82)';
+    if (projectWarning) projectWarning.style.display = 'none';
+    if (typeof html === 'string' && html.includes('กรุณาเลือกโครงการก่อน') && projectWarning) {
+        const warningText = kioskEl('kiosk-project-warning-text');
+        if (warningText) warningText.innerHTML = html;
+        projectWarning.style.display = 'flex';
+        projectWarning.style.background = background;
+        if (box) box.style.display = 'none';
+        return;
+    }
     if (!box) return;
     box.style.display = 'flex';
     const t = kioskEl('kiosk-scan-status-text');
     if (t) t.innerHTML = html;
-    box.style.background = kind === 'ok' ? 'rgba(4,120,87,0.92)'
-        : kind === 'warn' ? 'rgba(180,83,9,0.92)'
-        : kind === 'err' ? 'rgba(185,28,28,0.92)'
-        : 'rgba(15,23,42,0.82)';
+    box.style.background = background;
 }
 
 function kioskStatusHide() {
     const b = kioskEl('kiosk-scan-status');
     if (b) b.style.display = 'none';
+    const projectWarning = kioskEl('kiosk-project-warning');
+    if (projectWarning) projectWarning.style.display = 'none';
 }
 
 function kioskEnrollCard(show) {
