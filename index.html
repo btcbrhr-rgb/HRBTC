@@ -49450,7 +49450,7 @@ async function adminRunCleanupFaceCaptures() {
 
 let kioskBooting = false;
 
-const KIOSK_AUTO_CONFIRM_SCORE = 0.70; // ความแม่นยำ ≥70% → จับภาพ + แสดงหน้าต่างยืนยันทันที
+const KIOSK_AUTO_CONFIRM_SCORE = 1 - FACE_SCAN_MATCH_MAX_DIST; // ใช้ระยะจับคู่เดียวกับระบบสแกนใบหน้าส่วนอื่น
 
 const kiosk = {
     loopOn: false,
@@ -49630,11 +49630,11 @@ function kioskLiveLabel() {
     const nm = emp['ชื่อ-นามสกุล'] || emp.name || currentEmployeeId;
     const pct = Math.round((kiosk.liveScore || 0) * 100);
     if (kiosk.liveScore >= KIOSK_AUTO_CONFIRM_SCORE) return nm + ' · ' + pct + '%';
-    if (kiosk.liveScore > 0) return 'ความแม่นยำ ' + pct + '%';
+    if (kiosk.liveScore > 0) return 'ความคล้าย ' + pct + '%';
     return 'กำลังยืนยันตัวตน…';
 }
 
-// คำนวณ % ความแม่นยำ (1:1 กับ Vector ตัวเอง) — ทำงานทุก ~350ms เพื่อประหยัด CPU
+// คำนวณคะแนนความคล้ายจากระยะ Euclidean กับ descriptor ที่ลงทะเบียน
 function kioskScoreLiveFromDetection(detection) {
     try {
         if (!detection || !detection.descriptor) { kiosk.liveScore = 0; return; }
@@ -49648,7 +49648,7 @@ function kioskScoreLiveFromDetection(detection) {
     } catch (e) { kiosk.liveScore = 0; }
 }
 
-// ความแม่นยำ ≥70% → จับภาพ + แสดงหน้าต่างยืนยันทันที (ไม่ต้องรอกดอะไร)
+// คะแนนความคล้ายผ่านระยะจับคู่เดิม → จับภาพ + แสดงหน้าต่างยืนยัน
 async function kioskShowConfirmFromLive(video, detection) {
     kiosk.busy = true;
     let cand = null, best = Infinity, sharp = 0;
@@ -49661,7 +49661,7 @@ async function kioskShowConfirmFromLive(video, detection) {
         }
     }
     const score = Math.round(Math.max(0, 1 - best) * 1000) / 1000;
-    if (!cand || score < KIOSK_AUTO_CONFIRM_SCORE) {
+    if (!cand || best > FACE_SCAN_MATCH_MAX_DIST || score < KIOSK_AUTO_CONFIRM_SCORE) {
         kiosk.busy = false;
         return;
     }
@@ -49827,11 +49827,17 @@ async function kioskSubmitRawEvent(desc, score, sharp, evidence) {
 async function kioskImproveOwnVectors(desc, sharp) {
     try {
         if (typeof supabaseClient === 'undefined' || !supabaseClient || !currentEmployeeId) return;
-        const { data } = await supabaseClient
+        const candD = Array.from(desc || []);
+        const candQ = Math.round(Math.max(0, Number(sharp)) * 10) / 10;
+        if (candD.length !== 128 || candD.some((value) => !Number.isFinite(value))
+            || !Number.isFinite(candQ) || candQ < FACE_ENROLL_SHARPNESS_MIN) return;
+
+        const { data, error } = await supabaseClient
             .from('face_database')
             .select('face_descriptors')
             .eq('emp_id', currentEmployeeId)
             .maybeSingle();
+        if (error) throw error;
         const items = [];
         if (data && data.face_descriptors) {
             let obj = data.face_descriptors;
@@ -49855,11 +49861,19 @@ async function kioskImproveOwnVectors(desc, sharp) {
             }
         }
         const MAX = 8;
-        const candD = Array.from(desc);
-        const isDup = items.some((x) => euclideanDistance128(x.d, candD) < 0.25); // ซ้ำเกิน → ข้าม
-        if (isDup || !items.length) return;
-        const candQ = Math.round(Math.max(0, sharp) * 10) / 10;
-        if (items.length < MAX) {
+        if (!items.length) return;
+        const duplicateIdx = items.findIndex((x) => euclideanDistance128(x.d, candD) < 0.25);
+        if (duplicateIdx >= 0) {
+            const existing = items[duplicateIdx];
+            const existingQ = Number(existing.quality);
+            if (candQ <= (Number.isFinite(existingQ) ? existingQ : 0)) return;
+            items[duplicateIdx] = {
+                d: candD,
+                yaw: existing.yaw || 0,
+                pitch: existing.pitch || 0,
+                quality: candQ
+            };
+        } else if (items.length < MAX) {
             items.push({ d: candD, yaw: 0, pitch: 0, quality: candQ }); // ยังไม่เต็ม → เพิ่มมุมใหม่
         } else {
             // เต็มแล้ว → แทนที่เฟรมคุณภาพแย่ที่สุดเฉพาะเมื่อเฟรมใหม่ดีกว่า
@@ -49868,11 +49882,15 @@ async function kioskImproveOwnVectors(desc, sharp) {
             if (candQ <= items[worstIdx].quality) return;
             items[worstIdx] = { d: candD, yaw: 0, pitch: 0, quality: candQ };
         }
-        await postAction('saveFaceDescriptor', {
+        const saveResult = await postAction('saveFaceDescriptor', {
             empId: currentEmployeeId,
             descriptors: { version: 2, items: items.map((it) => ({ d: it.d, yaw: it.yaw, pitch: it.pitch, quality: it.quality })) },
             updatedBy: currentEmployeeId
         });
+        if (!saveResult || saveResult.status !== 'success') {
+            console.warn('[Kiosk] improve vectors save failed:', (saveResult && saveResult.message) || 'Unknown error');
+            return;
+        }
         kiosk.enrolledCount = -1; // โหลดใหม่รอบถัดไป
         if (typeof refreshFaceEnrollStatus === 'function') refreshFaceEnrollStatus();
     } catch (e) {
@@ -49989,7 +50007,7 @@ async function kioskLoop() {
         return;
     }
 
-    // ── มีใบหน้าแล้ว → idle: คำนวณ % ความแม่นยำแบบเรียลไทม์ → ≥70% จับภาพ+แสดงยืนยัน ──
+    // ── มีใบหน้าแล้ว → idle: เทียบ descriptor และแสดงยืนยันเมื่อผ่านระยะจับคู่ ──
     if (kiosk.phase === 'idle') {
         if (now < kiosk.cooldownUntil) {
             if (!kiosk.idleHintShown) {
@@ -50001,7 +50019,7 @@ async function kioskLoop() {
         }
         kiosk.idleHintShown = false;
         // หลังลงเวลาสำเร็จ: ต้องหันหน้าออกไปแล้วกลับมาใหม่ (≥10 วิ) ถึงจะสแกนรอบถัดไปได้ — กันกดซ้ำ/เผลอสแกน
-        // รอบแรก (ยังไม่เคยลงเวลา): ยืนหน้ากล้องได้เลย ระบบจะคำนวณ % แล้วจับภาพอัตโนมัติที่ ≥70%
+        // รอบแรก (ยังไม่เคยลงเวลา): ยืนหน้ากล้องได้เลย ระบบจะจับภาพเมื่อผ่านเกณฑ์ระยะจับคู่
         if (kiosk.lastPunchAt && now - kiosk.lastFaceSeenAt < 10000) {
             setTimeout(kioskLoop, 400);
             return;
