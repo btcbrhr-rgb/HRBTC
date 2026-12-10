@@ -434,9 +434,16 @@
         if (v !== undefined && v !== null && String(v).trim() !== '') COMPANY[k] = String(v).trim();
       });
     }
-    var employees = (_CARD_DATA_ && _CARD_DATA_.employees && _CARD_DATA_.employees.length > 0)
-      ? _CARD_DATA_.employees
-      : [];
+    function isSystemAdminCardEmployee_(emp) {
+      var id = String(emp && (emp.empId || emp['รหัสพนักงาน'] || emp.emp_id || emp.id) || '').trim();
+      return id.toUpperCase() === 'ADMIN';
+    }
+    function getWorkforceCardEmployees_(list) {
+      return Array.isArray(list) ? list.filter(function (emp) { return !isSystemAdminCardEmployee_(emp); }) : [];
+    }
+    var employees = getWorkforceCardEmployees_(
+      _CARD_DATA_ && _CARD_DATA_.employees && _CARD_DATA_.employees.length > 0 ? _CARD_DATA_.employees : []
+    );
     var activeEmpIndex = 0;
     var allModeUI_ = false; /* เปิดจากปุ่ม "พิมพ์บัตรทั้งหมด" → พรีวิวเป็นตารางบัตรทุกใบทันที */
     /* แปล console error ลึกลับเป็นข้อความไทย — เช่น GAS ตอบ HTML (OAuth dialog) แทน JSON */
@@ -513,7 +520,7 @@
       if (result && result.status === 'success') {
         /* ค่าบริษัทจาก System Settings (ผ่าน stash/company) — ถ้าไม่มา ใช้ค่าคงที่ COMPANY */
         applyCompanyOverride_((result && result.company) || null);
-        employees = result.employees || [];
+        employees = getWorkforceCardEmployees_(result.employees);
         activeEmpIndex = 0;
         initUI();
       } else {

@@ -22271,6 +22271,16 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 return (emp["สถานะ"] || emp.status || "ทำงานปกติ").toString().trim() !== "ลาออก";
             }
 
+            function isSystemAdminEmployee(emp) {
+                if (!emp) return false;
+                const id = String(emp["รหัสพนักงาน"] || emp.emp_id || emp.empId || emp.id || '').trim();
+                return id.toUpperCase() === 'ADMIN';
+            }
+
+            function getWorkforceEmployees(employeeList) {
+                return (Array.isArray(employeeList) ? employeeList : []).filter(emp => emp && !isSystemAdminEmployee(emp));
+            }
+
             function getMergedHolidaysList() {
                 if (Array.isArray(holidaysList) && holidaysList.length > 0) return holidaysList;
                 if (typeof adminHolidaysList !== 'undefined' && Array.isArray(adminHolidaysList) && adminHolidaysList.length > 0) {
@@ -22285,7 +22295,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
             function computeDashboardTodayControlStats({ employees = [], todayRecords = [], todayLeaveRecords = [], todayKey = '', holidays = [] } = {}) {
                 const resolvedTodayKey = todayKey || getLocalDateKey(new Date());
-                const allEmployees = Array.isArray(employees) ? employees : [];
+                const allEmployees = getWorkforceEmployees(employees);
                 const activeEmployees = allEmployees.filter(isEmployeeActiveStatus);
                 const resignedCount = Math.max(0, allEmployees.length - activeEmployees.length);
                 const holidayObj = (Array.isArray(holidays) ? holidays : []).find(h => h && String(h.date || '').trim() === resolvedTodayKey) || null;
@@ -22301,7 +22311,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 (Array.isArray(todayRecords) ? todayRecords : []).filter(_isPresentTimeRecord).forEach(row => {
                     const raw = row.emp_id ?? row['รหัสพนักงาน'] ?? row.employee_id;
                     const idUpper = String(raw || '').trim().toUpperCase();
-                    if (!idUpper) return;
+                    if (!idUpper || idUpper === 'ADMIN') return;
                     presentIds.add(idUpper);
                     const lateMin = Number(row.late_minutes || row['นาทีสาย'] || 0);
                     const st = String(row.status || row['สถานะ'] || '').trim();
@@ -22322,7 +22332,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     const st = String(row.status || row['สถานะ'] || '').trim();
                     if (st.includes('ไม่') || st.includes('ปฏิเสธ') || st.includes('ยกเลิก')) return;
                     const idUpper = String(row.emp_id || row['รหัสพนักงาน'] || '').trim().toUpperCase();
-                    if (idUpper) onLeaveIds.add(idUpper);
+                    if (idUpper && idUpper !== 'ADMIN') onLeaveIds.add(idUpper);
                 });
 
                 let executiveCount = 0;
@@ -22398,7 +22408,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
             function computeDashboardPlanningInsights({ employees = [], cycleRecords = [], yearLeaveRecords = [], allAdvanceRecords = [], devices = [], todayKey = '', cycleRange = null, holidays = [], sys = {} } = {}) {
                 const resolvedTodayKey = todayKey || getLocalDateKey(new Date());
-                const activeEmps = (Array.isArray(employees) ? employees : []).filter(isEmployeeActiveStatus);
+                const activeEmps = getWorkforceEmployees(employees).filter(isEmployeeActiveStatus);
                 const empMapUpper = new Map();
                 activeEmps.forEach(e => {
                     const id = String(e["รหัสพนักงาน"] || e.emp_id || '').trim().toUpperCase();
@@ -22554,8 +22564,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
 
                 if (workforcePillEl && Array.isArray(adminEmployeesList) && adminEmployeesList.length > 0) {
-                    const active = adminEmployeesList.filter(isEmployeeActiveStatus);
-                    const resigned = adminEmployeesList.length - active.length;
+                    const workforceEmployees = getWorkforceEmployees(adminEmployeesList);
+                    const active = workforceEmployees.filter(isEmployeeActiveStatus);
+                    const resigned = workforceEmployees.length - active.length;
                     const execs = active.filter(e => (typeof isExecutiveLumpSum === 'function') && isExecutiveLumpSum(e)).length;
                     workforcePillEl.innerHTML = `<i class="fa-solid fa-users text-[10px] text-sky-200"></i> ทำงานปกติ ${active.length} คน${execs ? ` (ผู้บริหาร ${execs})` : ''}${resigned ? ` · พ้นสภาพ ${resigned}` : ''}`;
                 }
@@ -22704,7 +22715,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     let present = 0;
                     adminTodayAttendanceRecords = [];
                     const activeEmployees = Array.isArray(adminEmployeesList)
-                        ? adminEmployeesList.filter(isEmployeeActiveStatus)
+                        ? getWorkforceEmployees(adminEmployeesList).filter(isEmployeeActiveStatus)
                         : [];
 
                     let records = Array.isArray(prefetchedRecords) ? prefetchedRecords : null;
@@ -23463,7 +23474,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     });
 
                     // ─── จัดกลุ่มพนักงานตามตำแหน่ง (เฉพาะทำงานปกติ — ตัด "ลาออก") ──
-                    const employees = Array.isArray(adminEmployeesList) ? adminEmployeesList : [];
+                    const employees = getWorkforceEmployees(adminEmployeesList);
                     const activeEmployees = employees.filter(isEmployeeActiveStatus);
                     const bucketMap = {};
 
@@ -23562,6 +23573,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     });
                     if (typeof adminEmployeesMap !== 'undefined' && adminEmployeesMap && adminEmployeesMap.forEach) {
                         adminEmployeesMap.forEach((emp, id) => {
+                            if (isSystemAdminEmployee(emp)) return;
                             const idUpper = String(id || '').trim().toUpperCase();
                             if (idUpper && !empNameMap[idUpper]) {
                                 empNameMap[idUpper] = (emp['ชื่อ-นามสกุล'] || emp.name || '').toString().trim();
@@ -23695,7 +23707,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     window._execHealthCycleRange = cycleRange;
 
                     // 1. ประมวลผลพนักงาน (เงินเดือน, อายุงาน) จาก adminEmployeesList
-                    const employees = Array.isArray(adminEmployeesList) ? adminEmployeesList : [];
+                    const employees = getWorkforceEmployees(adminEmployeesList);
                     const activeEmps = employees.filter(isEmployeeActiveStatus);
 
                     const totalBaseSalary = activeEmps.reduce((sum, e) => {
@@ -24320,7 +24332,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         const lateByDate = {};
                         const absentByDate = {};
                         const activeEmployeeCount = Array.isArray(adminEmployeesList)
-                            ? adminEmployeesList.filter(employee => (employee["สถานะ"] || employee.status || "ทำงานปกติ") !== "ลาออก").length
+                            ? getWorkforceEmployees(adminEmployeesList).filter(employee => (employee["สถานะ"] || employee.status || "ทำงานปกติ") !== "ลาออก").length
                             : 0;
                         dateKeys.forEach((key, index) => {
                             presentByDate[key] = 0; lateByDate[key] = 0; absentByDate[key] = 0;
@@ -25707,7 +25719,7 @@ async function loadAdminEmployees() {
                             if (id) adminEmployeesMap.set(id, emp);
                         });
                         if (typeof populateEmployeeFormOptions === 'function') populateEmployeeFormOptions();
-                        document.getElementById("admin-emp-count-badge").textContent = `พนักงานทั้งหมด: ${adminEmployeesList.length} คน`;
+                        document.getElementById("admin-emp-count-badge").textContent = `พนักงานทั้งหมด: ${getWorkforceEmployees(adminEmployeesList).length} คน`;
 
                         if (adminEmployeesList.length === 0) {
                             container.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-slate-500">ไม่พบรายชื่อพนักงานในฐานข้อมูล</td></tr>`;
@@ -25825,7 +25837,7 @@ async function loadAdminEmployees() {
 
             // กรองรายชื่อตามเงื่อนไขทั้งหมด (สิทธิ์/แผนก/บริษัท/สถานะ) — ค้นหาจัดการแยกที่ DOM
             function getFilteredAdminEmployees() {
-                let list = Array.isArray(adminEmployeesList) ? adminEmployeesList : [];
+                let list = getWorkforceEmployees(adminEmployeesList);
                 if (adminEmpRoleFilter !== 'all') {
                     list = list.filter(emp => getEmployeeAccessRoles(emp).includes(adminEmpRoleFilter));
                 }
@@ -25858,10 +25870,10 @@ async function loadAdminEmployees() {
 
             // อัปเดตการ์ดสถิติ + ตัวเลือกตัวกรอง + จำนวนแท็บ
             function updateEmpStatsAndOptions() {
-                const all = Array.isArray(adminEmployeesList) ? adminEmployeesList : [];
+                const all = getWorkforceEmployees(adminEmployeesList);
                 const active = all.filter(e => (e["สถานะ"] || 'ทำงานปกติ') === 'ทำงานปกติ').length;
                 const inactive = all.filter(e => { const s = e["สถานะ"] || 'ทำงานปกติ'; return s === 'ลาออก' || s === 'พักงาน'; }).length;
-                const admins = all.filter(e => hasAdminModeAccess(e)).length;
+                const admins = (Array.isArray(adminEmployeesList) ? adminEmployeesList : []).filter(e => hasAdminModeAccess(e)).length;
 
                 const setNum = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
                 setNum('emp-stat-total', all.length);
@@ -25889,7 +25901,7 @@ async function loadAdminEmployees() {
                 if (!container) return;
 
                 const list = getFilteredAdminEmployees();
-                const total = Array.isArray(adminEmployeesList) ? adminEmployeesList.length : 0;
+                const total = getWorkforceEmployees(adminEmployeesList).length;
                 const hasFilter = adminEmpRoleFilter !== 'all' || adminEmpDeptFilter !== 'all' || adminEmpCompanyFilter !== 'all' || adminEmpStatusFilter !== 'all';
 
                 const badgeEl = document.getElementById("admin-emp-count-badge");
@@ -26819,7 +26831,7 @@ async function loadAdminEmployees() {
                 const select = document.getElementById('leave-summary-department-filter');
                 if (!select) return;
                 const current = select.value;
-                const departments = [...new Set(adminEmployeesList.map(getLeaveSummaryDepartment).filter(Boolean))]
+                const departments = [...new Set(getWorkforceEmployees(adminEmployeesList).map(getLeaveSummaryDepartment).filter(Boolean))]
                     .sort((a, b) => a.localeCompare(b, 'th'));
                 select.innerHTML = departments.length
                     ? '<option value="">ทั้งหมดทุกแผนก</option>' + departments.map(department =>
@@ -26857,7 +26869,8 @@ async function loadAdminEmployees() {
                 const periodLabel = document.getElementById('leave-summary-period');
                 if (periodLabel) periodLabel.textContent = `ช่วง ${formatThaiDateShort(range.start)} - ${formatThaiDateShort(range.end)}`;
 
-                if (!Array.isArray(adminEmployeesList) || adminEmployeesList.length === 0) {
+                const workforceEmployees = getWorkforceEmployees(adminEmployeesList);
+                if (workforceEmployees.length === 0) {
                     body.innerHTML = '<tr><td colspan="34" class="py-6 text-center text-slate-500">ไม่พบข้อมูลพนักงาน กรุณาซิงค์ข้อมูลก่อน</td></tr>';
                     return;
                 }
@@ -26905,7 +26918,7 @@ async function loadAdminEmployees() {
                 const statusFilter = document.getElementById('leave-summary-status-filter')?.value || 'all';
                 const departmentFilter = document.getElementById('leave-summary-department-filter')?.value || '';
                 const sortOrder = document.getElementById('leave-summary-sort')?.value || 'used-desc';
-                const employees = adminEmployeesList.filter(employee => {
+                const employees = workforceEmployees.filter(employee => {
                     const id = (employee['รหัสพนักงาน'] || '').toString().trim();
                     const name = (employee['ชื่อ-นามสกุล'] || '').toString().trim();
                     const department = getLeaveSummaryDepartment(employee);
@@ -27013,7 +27026,7 @@ async function loadAdminEmployees() {
                 if (!select) return;
                 const currentValue = select.value;
                 select.innerHTML = '<option value="">เลือกพนักงาน</option>';
-                adminEmployeesList.forEach(employee => {
+                getWorkforceEmployees(adminEmployeesList).forEach(employee => {
                     const id = (employee['รหัสพนักงาน'] || '').toString().trim();
                     if (!id) return;
                     const option = document.createElement('option');
@@ -31002,7 +31015,7 @@ async function loadAdminEmployees() {
 
                     const positions = new Set();
                     const companies = new Set();
-                    (Array.isArray(adminEmployeesList) ? adminEmployeesList : []).forEach(emp => {
+                    getWorkforceEmployees(adminEmployeesList).forEach(emp => {
                         const pos = (emp["ตำแหน่ง"] || "").toString().trim();
                         if (pos) positions.add(pos);
                         const company = (emp["ชื่อบริษัท"] || "").toString().trim();
@@ -34342,9 +34355,11 @@ function closeEmployeeModal() {
                                 }
                             }
 
+                            if (isSystemAdminEmployee({ id: empId })) empId = "";
+
                             // ค้นหาชื่อพนักงานจาก employee list
                             if (empId) {
-                                for (const emp of adminEmployeesList) {
+                                for (const emp of getWorkforceEmployees(adminEmployeesList)) {
                                     const id = (emp["รหัสพนักงาน"] || "").toString().trim().toUpperCase();
                                     if (id === empId) {
                                         empName = (emp["ชื่อ-นามสกุล"] || "").toString();
@@ -38117,7 +38132,7 @@ ${slip.textSample}
                     //    ข้อมูลถูกเตรียมไว้ใน storage ก่อนเปิด (Fast path) → หน้าบัตรเรนเดอร์ทันทีไม่ต้องยิง API
                     //    ถ้า stash ไม่ตรง/หมดอายุ หน้าบัตรจะยิง GAS JSON API เองผ่าน ?apiUrl= (ทางรอดอัตโนมัติ)
                     var ids = Array.isArray(empIds) ? empIds.filter(function (x) { return x; }).map(String) : [];
-                    var all = (typeof adminEmployeesList !== 'undefined' && Array.isArray(adminEmployeesList)) ? adminEmployeesList : [];
+                    var all = getWorkforceEmployees(adminEmployeesList);
                     var chosen;
                     if (ids.length > 0) {
                         var want = ids.map(function (s) { return String(s).trim().toUpperCase(); });
@@ -40350,7 +40365,7 @@ ${slip.textSample}
                 const { data, error } = await supabaseClient.from('employees').select('emp_id,name,position,role,status,day_off,company,start_date,phone,avatar_url,line_user_id,base_salary,wage_divisor,work_hours_per_day,ot_rate');
                 if (error) throw error;
                 if (Array.isArray(data)) {
-                    employees = data.map(mapEmployeeRow).filter(emp => emp.id);
+                    employees = data.map(mapEmployeeRow).filter(emp => emp.id && !isSystemAdminEmployee(emp));
                     console.log('[loadEmployees ⚡ Supabase]', employees.length, 'employees loaded');
                 } else {
                     employees = [];
@@ -40586,7 +40601,7 @@ ${slip.textSample}
 
                             // Apply employees
                             if (Array.isArray(d.employees)) {
-                                employees = d.employees.map(mapEmployeeRow).filter(e => e.id);
+                                employees = d.employees.map(mapEmployeeRow).filter(e => e.id && !isSystemAdminEmployee(e));
                             }
 
                             // Apply projects
