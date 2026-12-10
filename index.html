@@ -3955,13 +3955,12 @@
                             </div>
                             <div>
                                 <h3 class="font-semibold text-base text-slate-800">ข่าวสารภายในองค์กร</h3>
-                                <p class="text-xs text-slate-400">ติดตามประกาศและเตือนความจำสำคัญได้ที่นี่</p>
+                                <p class="text-xs text-slate-400">ประกาศที่บันทึกโดยบริษัทจะแสดงที่นี่</p>
                             </div>
                         </div>
-                        <button onclick="displayAnnouncements(); displayMonthlyReminders();"
-                            class="text-xs text-blue-600 hover:text-blue-800 font-semibold">รีเฟรช</button>
+                        <button type="button" onclick="publicDataLoaded = false; loadPublicData()"
+                            class="text-xs text-blue-600 hover:text-blue-800 font-semibold">โหลดประกาศใหม่</button>
                     </div>
-                    <div id="page-announcements-reminders" class="grid grid-cols-1 gap-3 sm:grid-cols-2"></div>
                     <div class="bg-slate-50 rounded-2xl border border-slate-200 p-4">
                         <h4 class="text-sm font-semibold text-slate-700 mb-3">ประกาศล่าสุด</h4>
                         <div id="page-announcements-list" class="space-y-3 text-slate-600">
@@ -14874,9 +14873,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 const unreadLabel = unreadCount
                     ? 'ยังไม่เปิด ' + unreadCount + ' รายการ'
                     : 'ไม่มีรายการที่ยังไม่เปิด';
-                button.setAttribute('aria-label', 'ศูนย์แจ้งเตือน; Push ' +
+                button.setAttribute('aria-label', 'ศูนย์แจ้งเตือน; การแจ้งเตือนบนอุปกรณ์ ' +
                     (pushLabels[pushState] || pushLabels.checking) + '; ' + unreadLabel);
-                button.title = 'ศูนย์แจ้งเตือน · Push ' + (pushLabels[pushState] || pushLabels.checking);
+                button.title = 'ศูนย์แจ้งเตือน · การแจ้งเตือนบนอุปกรณ์ ' + (pushLabels[pushState] || pushLabels.checking);
             }
 
             function setPushSubscriptionIndicator(state) {
@@ -17003,10 +17002,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
             function displayMonthlyReminders() {
                 const container = document.getElementById('home-reminders-list');
                 const notificationContainer = document.getElementById('notification-reminders');
-                const announcementPageContainer = document.getElementById('page-announcements-reminders');
                 // 🟢 PROGRESSIVE: ยังไม่มีข้อมูลส่วนไหนเลย → แสดง skeleton
                 if (!_sectionReady.primary && !_sectionReady.leave && !_sectionReady.advance && !_sectionReady.payslip) {
-                    [container, notificationContainer, announcementPageContainer].forEach(c => {
+                    [container, notificationContainer].forEach(c => {
                         if (c && c.children.length === 0) c.innerHTML = skeletonHTML('card', 2);
                     });
                     return;
@@ -17209,7 +17207,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     if (leaveSummary.length > 0) {
                         reminders.push({
                             title: 'วันลาคงเหลือ',
-                            description: `คงเหลือ: ${leaveSummary.join(' • ')}`,
+                            description: `คงเหลือ:\n${leaveSummary.join('\n')}`,
                             icon: 'fa-calendar-check',
                             color: 'bg-brand-sky text-brand-deep',
                             actionPage: 'leave',
@@ -17286,7 +17284,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                             </div>
                             <div class="min-w-0 flex-1">
                                 <p class="text-xs text-slate-500 uppercase tracking-[0.12em] font-semibold">${title}${reminder.isUnread ? '<span class="ml-1.5 inline-flex items-center rounded-full bg-blue-600 px-2 py-0.5 text-[9px] font-bold text-white normal-case tracking-normal">ยังไม่อ่าน</span>' : ''}</p>
-                                <p class="text-sm font-semibold ${reminder.isUnread ? 'text-slate-900' : 'text-slate-700'} mt-1 leading-snug">${description}</p>
+                                <p class="text-sm font-semibold ${reminder.isUnread ? 'text-slate-900' : 'text-slate-700'} mt-1 leading-snug whitespace-pre-line text-pretty">${description}</p>
                             </div>
                         </div>`;
                     if (!reminder.actionPage) return `<div class="${cardClass}">${content}</div>`;
@@ -17327,10 +17325,6 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 if (notificationContainer) {
                     notificationContainer.innerHTML = reminders.map(reminder => renderReminderCard(reminder, true)).join('');
                 }
-                if (announcementPageContainer) {
-                    announcementPageContainer.innerHTML = html;
-                }
-
                 _unreadReminderCount = unreadReminders.length;
                 if (typeof renderUnifiedNotificationFeed === 'function') {
                     renderUnifiedNotificationFeed();
@@ -21338,7 +21332,6 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 }
 
                 if (target === "announcements") {
-                    displayMonthlyReminders();
                     displayAnnouncements();
                 }
 
