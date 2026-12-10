@@ -12562,10 +12562,19 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 _subscribePromise: null,
                 // 🔁 Fallback poll: กันหน้า "ค้างข้อมูลเก่า" เมื่อ WebSocket (Realtime) ใช้ไม่ได้
                 _pollTimer: null,
+                _protectedPollTimer: null,
+                _protectedPollRunning: false,
+                _lastWarningPoll: 0,
+                _lastRecurringPoll: 0,
                 _wasDisconnected: false,
                 // ⚡ กัน sync ซ้อนกัน: ถ้ารอบก่อนยังรันไม่จบ รอบใหม่จะรอต่อ (ไม่โหลดซ้ำซ้อน)
                 _syncRunning: false,
                 _syncQueued: false,
+                _activeSyncTables: null,
+                _cooldownRetryTimer: null,
+                _cooldownRetryAt: 0,
+                _cooldownRetryTables: new Set(),
+                _cooldownRetryPending: false,
                 // ⚡ Max-wait debounce: เวลาแรกสุดที่ event ค้างรออยู่ (กัน debounce ค้างไม่จบ)
                 _firstPendingAt: 0,
                 // ⚡ Rate-limit ต่อโมดูล: key → timestamp ของรอบที่ refresh ล่าสุด
@@ -12652,14 +12661,14 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         if (epoch !== this._subscribeEpoch) return;
                         if (!supabaseClient || typeof supabaseClient.channel !== 'function') return;
 
-                        // ⚡ ครบทั้ง 19 ตาราง (ตรง supabase_rebuild_all.sql / getMigrationTableList)
+                        // ⚡ ตารางที่เปิด Realtime ใน supabase_rebuild_all.sql
                         const tablesToWatch = [
                             'employees', 'time_records', 'time_corrections', 'leave_requests',
                             'advance_requests', 'payslips', 'announcements', 'holidays',
                             'projects', 'system_settings', 'line_chat_state', 'line_groups',
                             'line_followers', 'face_database', 'face_capture_log',
                             'scanner_mappings', 'agent_configs', 'attendance_raw',
-                            'employee_notification_prefs'
+                            'employee_notification_prefs', 'audit_logs'
                         ];
 
                         let chan = null;
@@ -12817,9 +12826,29 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 _shouldRefresh(key, minIntervalMs) {
                     const now = Date.now();
                     const last = this._lastModuleRefresh[key] || 0;
-                    if ((now - last) < minIntervalMs) return false;
+                    if ((now - last) < minIntervalMs) {
+                        this._queueCooldownRefresh(this._activeSyncTables, last + minIntervalMs);
+                        return false;
+                    }
                     this._lastModuleRefresh[key] = now;
                     return true;
+                },
+
+                _queueCooldownRefresh(tables, retryAt) {
+                    if (!Array.isArray(tables) || !tables.length) return;
+                    tables.forEach(table => this._cooldownRetryTables.add(table));
+                    const nextRetryAt = Math.max(this._cooldownRetryAt, retryAt);
+                    if (this._cooldownRetryTimer && nextRetryAt <= this._cooldownRetryAt) return;
+                    if (this._cooldownRetryTimer) clearTimeout(this._cooldownRetryTimer);
+                    this._cooldownRetryAt = nextRetryAt;
+                    this._cooldownRetryTimer = setTimeout(() => {
+                        this._cooldownRetryTimer = null;
+                        this._cooldownRetryAt = 0;
+                        this._cooldownRetryPending = true;
+                        this._cooldownRetryTables.forEach(table => this._pendingTables.add(table));
+                        this._cooldownRetryTables.clear();
+                        this._scheduleDebouncedSync(0);
+                    }, Math.max(0, nextRetryAt - Date.now()));
                 },
 
                 /**
@@ -12842,7 +12871,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     // ตารางภายใน/Agent/Admin — พนักงานบนเว็บไม่ต้องรู้ (เครื่องสแกน heartbeat, attendance_raw
                     // ดิบ, LINE OA, agent config) → ข้ามทั้งหมด (ข้อมูลฝั่งพนักงานจะมาเป็น time_records ที่มี emp_id)
                     const adminOnlyTables = ['scanner_mappings', 'agent_configs', 'attendance_raw',
-                        'line_chat_state', 'line_groups', 'line_followers'];
+                        'line_chat_state', 'line_groups', 'line_followers', 'audit_logs'];
                     if (adminOnlyTables.includes(table)) return false;
 
                     // ตารางข้อมูลส่วนตัวของพนักงาน → ประมวลผลเฉพาะเมื่อแถวที่เปลี่ยนเป็นของตัวเอง
@@ -12897,6 +12926,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         await this._runSyncBody();
                     } finally {
                         this._syncRunning = false;
+                        this._activeSyncTables = null;
                         if (this._syncQueued) {
                             this._syncQueued = false;
                             this._scheduleDebouncedSync(50);
@@ -12909,11 +12939,14 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     this._pendingTables.clear();
                     this._firstPendingAt = 0;
                     if (tables.length === 0) return;
+                    const isCooldownRetry = this._cooldownRetryPending;
+                    this._cooldownRetryPending = false;
+                    this._activeSyncTables = tables;
 
                     console.log('[Realtime] 🔄 Auto-syncing data for tables:', tables);
 
-                    // 1. ถ้าเป็นข้อมูลสาธารณะ (projects, holidays, announcements) — rate-limit 5 วิ
-                    if ((tables.includes('projects') || tables.includes('holidays') || tables.includes('announcements')) && this._shouldRefresh('loadPublicData', 5000)) {
+                    // 1. ถ้าเป็นข้อมูลสาธารณะ (projects, holidays, announcements) — รวม event ที่มาถี่ก่อน refresh
+                    if ((tables.includes('projects') || tables.includes('holidays') || tables.includes('announcements')) && this._shouldRefresh('loadPublicData', 500)) {
                         if (typeof publicDataLoaded !== 'undefined') {
                             publicDataLoaded = false;
                             publicDataAttempted = false;
@@ -12924,12 +12957,12 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     // 2. ถ้าล็อกอินอยู่ ให้โหลดข้อมูลของผู้ใช้ใหม่ทันที
                     //    ⚡ เฉพาะตารางที่กระทบหน้าพนักงาน — ตารางภายใน/Agent (scanner_mappings, agent_configs,
                     //    attendance_raw, LINE, face ฯลฯ) จะ refresh เฉพาะหน้า Admin ที่เปิดอยู่เท่านั้น (ข้อ 3.1)
-                    //    ⚡ rate-limit 5 วิ — กัน event ถี่ๆ (เช่น เครื่องสแกนดัน time_records) โหลดซ้ำทุกครั้ง
+                    //    ⚡ cooldown 1 วิ + trailing refresh — รวม event ถี่โดยไม่ทิ้งการอัปเดต
                     const employeeFacingTables = ['employees', 'time_records', 'time_corrections', 'leave_requests', 'advance_requests', 'payslips', 'announcements', 'holidays', 'projects', 'system_settings', 'employee_notification_prefs'];
                     const hitsEmployeeData = tables.some(t => employeeFacingTables.includes(t));
                     const settingsChanged = tables.includes('system_settings');
                     if (hitsEmployeeData && typeof isLoggedIn !== 'undefined' && isLoggedIn && typeof currentEmployeeId !== 'undefined' && currentEmployeeId) {
-                        const loadCooldown = settingsChanged ? 1500 : 5000;
+                        const loadCooldown = settingsChanged ? 500 : 1000;
                         if (this._shouldRefresh('loadAllData', loadCooldown) && typeof loadAllData === 'function') {
                             // 🔧 ส่งรายชื่อตารางที่เปลี่ยน (tablesHint) → loadAllData fetch เฉพาะตารางนั้นใหม่
                             //    เช่น Admin อนุมัติใบลา → leave_requests เปลี่ยน → หน้ารายการลาของพนักงานอัปเดตทันที
@@ -12939,13 +12972,13 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                     // 3. ถ้าอยู่ใน Admin mode ให้อัปเดตตารางและแจ้งเตือนของ Admin ทันที
                     if (typeof isAdminMode !== 'undefined' && isAdminMode) {
-                        if (tables.includes('employees') && this._shouldRefresh('fetchAdminEmployeeList', 10000) && typeof fetchAdminEmployeeListInternal === 'function') {
+                        if (tables.includes('employees') && this._shouldRefresh('fetchAdminEmployeeList', 1000) && typeof fetchAdminEmployeeListInternal === 'function') {
                             adminEmployeesList = [];
                             if (typeof fetchAdminEmployeeList === 'function') await fetchAdminEmployeeList().catch(() => {});
                         }
                         if (tables.includes('leave_requests') || tables.includes('time_corrections') || tables.includes('advance_requests')) {
                             // ⚡ rate-limit เฉพาะการ fetch ใหม่จากเซิร์ฟเวอร์ (3 วิ) — re-render + Toast ยังทำงานทุกรอบ
-                            if (this._shouldRefresh('loadAdminApprovals', 3000) && typeof loadAdminApprovals === 'function') {
+                            if (this._shouldRefresh('loadAdminApprovals', 500) && typeof loadAdminApprovals === 'function') {
                                 adminApprovalsLoadedOnce = false; // ปลดล็อกเพื่อให้ดึงข้อมูลใหม่ล่าสุดเสมอ
                                 await loadAdminApprovals();
                             }
@@ -12954,19 +12987,27 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                             if (typeof refreshAdminDashboard === 'function') refreshAdminDashboard();
 
                             // แจ้งเตือนแอดมินทันทีผ่าน Toast (แสดงเสมอ ไม่ถูกรate-limit)
-                            if (tables.includes('leave_requests')) {
-                                showToast('🔔 มีคำขอลาใหม่ / รายการอัปเดตเข้ามาในระบบ', 'info');
-                            } else if (tables.includes('time_corrections')) {
-                                showToast('🔔 มีคำขอแก้ไขเวลาทำงานใหม่', 'info');
-                            } else if (tables.includes('advance_requests')) {
-                                showToast('🔔 มีคำขอเบิกเงินกลางเดือนใหม่', 'info');
+                            if (!isCooldownRetry) {
+                                if (tables.includes('leave_requests')) {
+                                    showToast('🔔 มีคำขอลาใหม่ / รายการอัปเดตเข้ามาในระบบ', 'info');
+                                } else if (tables.includes('time_corrections')) {
+                                    showToast('🔔 มีคำขอแก้ไขเวลาทำงานใหม่', 'info');
+                                } else if (tables.includes('advance_requests')) {
+                                    showToast('🔔 มีคำขอเบิกเงินกลางเดือนใหม่', 'info');
+                                }
                             }
                         }
 
-                        // ⚡ 3.1 Auto-Refresh ทั้งระบบ — ตารางไหนเปลี่ยน refresh โมดูลนั้นทันที
+                        // ⚡ 3.1 Auto-Refresh ทั้งระบบ — ตารางไหนเปลี่ยน refresh โมดูลที่เกี่ยวข้อง
                         //     ไม่ต้องเปิดเมนู/กดเข้าไปก่อน (เปิดหน้าเมื่อไหร่ก็เห็นข้อมูลใหม่แล้ว)
                         //     ใช้ typeof guard แบบเดียวกับ switchAdminTab
                         const currentTab = (typeof adminActiveTab !== 'undefined') ? adminActiveTab : '';
+                        const dashboardTables = ['employees', 'time_records', 'time_corrections', 'leave_requests',
+                            'advance_requests', 'announcements', 'holidays', 'projects', 'system_settings', 'attendance_raw'];
+                        if (currentTab === 'dashboard' && tables.some(table => dashboardTables.includes(table)) &&
+                            this._shouldRefresh('loadAdminDashboard', 1000) && typeof loadAdminDashboard === 'function') {
+                            try { loadAdminDashboard(); } catch (e) { console.warn('[Realtime] refresh loadAdminDashboard error:', e); }
+                        }
                         const callLoader = async (fnName) => {
                             const fnRef = (typeof window !== 'undefined' && typeof window[fnName] === 'function')
                                 ? window[fnName]
@@ -12977,20 +13018,20 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                         // ── กลุ่ม A: refresh เสมอเมื่อตารางต้นทางเปลี่ยน (ไม่ผูกกับหน้าที่เปิดอยู่)
                         //    เพื่อให้ทุกโมดูลมีข้อมูลใหม่พร้อมใช้ทันที ไม่ต้องเปิดเมนู/กดเข้าไปก่อน
-                        //    ⚡ แต่ละโมดูลมี rate-limit ของตัวเอง (minMs) กันโหลดซ้ำถี่เกินจำเป็น
+                        //    ⚡ แต่ละโมดูลรวม event ด้วย debounce; cooldown ที่ข้ามจะมี trailing refresh
                         const tableModulesA = [
                             // หน้าเครื่องสแกนนิ้ว/ใบหน้า (agent ส่ง heartbeat ถี่ → จำกัด 10 วิ)
-                            { tables: ['scanner_mappings', 'agent_configs'], kind: 'window', fn: 'loadScanDevices', minMs: 10000 },
+                            { tables: ['scanner_mappings', 'agent_configs'], kind: 'window', fn: 'loadScanDevices', minMs: 2000 },
                             // หน้า Log สแกนใบหน้า (HR) — ข้อมูลเยอะ จำกัด 10 วิ
-                            { tables: ['face_capture_log'], kind: 'direct', fn: 'loadAdminFaceLogs', minMs: 10000 },
+                            { tables: ['face_capture_log'], kind: 'direct', fn: 'loadAdminFaceLogs', minMs: 2000 },
                             // หน้าสถานะลงทะเบียนใบหน้า
-                            { tables: ['face_database', 'employees'], kind: 'direct', fn: 'loadAdminFaceEnroll', minMs: 10000 },
+                            { tables: ['face_database', 'employees'], kind: 'direct', fn: 'loadAdminFaceEnroll', minMs: 1000 },
                             // หน้าประกาศข่าวสาร
-                            { tables: ['announcements'], kind: 'direct', fn: 'loadAdminAnnouncements', minMs: 5000 },
+                            { tables: ['announcements'], kind: 'direct', fn: 'loadAdminAnnouncements', minMs: 500 },
                             // หน้าจัดการวันหยุด
-                            { tables: ['holidays'], kind: 'direct', fn: 'loadAdminHolidays', minMs: 5000 },
+                            { tables: ['holidays'], kind: 'direct', fn: 'loadAdminHolidays', minMs: 500 },
                             // หน้ารายชื่อพนักงาน (สิทธิ์/PIN เปลี่ยน) — ข้อมูลเยอะ จำกัด 10 วิ
-                            { tables: ['employees'], kind: 'direct', fn: 'loadAdminEmployees', minMs: 10000 }
+                            { tables: ['employees'], kind: 'direct', fn: 'loadAdminEmployees', minMs: 1000 }
                         ];
                         for (const mod of tableModulesA) {
                             if (!mod.tables.some(t => tables.includes(t))) continue;
@@ -13018,26 +13059,28 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
 
                         // ── กลุ่ม B: refresh เฉพาะเมื่อหน้าเปิดอยู่ (โมดูลโหลดหนัก / กำลังแก้ไขฟอร์ม)
                         //    หน้าเหล่านี้เปิดเมื่อไหร่ switchAdminTab เรียก loader ใหม่สดทุกครั้งอยู่แล้ว
-                        //    ⚡ rate-limit 10 วิ ต่อโมดูล — ตาราง 12 เดือน/สลิปหนักมาก กันโหลดซ้ำถี่
-                        //    ⚡ ยกเว้น ต้นทุนโครงการ (บล็อกล่าง): refresh ทั้งเปิด/ปิดหน้า (20 วิ) เพราะเป็นเครื่องมือ
-                        //    เรียลไทม์ — ยอดชั่วโมง/ต้นทุนต้องสดเสมอ แม้ยังไม่ได้เปิดหน้านั้น
+                        //    ตาราง 12 เดือน/สลิป refresh เฉพาะตอนเปิดหน้า; event ที่มาใน cooldown จะถูกจัดคิวซ้ำ
                         if (currentTab === 'import-time' && (tables.includes('time_records') || tables.includes('attendance_raw') || tables.includes('time_corrections'))) {
                             // ตารางเวลางาน 12 เดือน (ข้อมูลเยอะ — refresh เมื่อเปิดหน้า)
-                            if (this._shouldRefresh('loadYearlyAttendanceOverview', 10000) && typeof loadYearlyAttendanceOverview === 'function') {
+                            if (this._shouldRefresh('loadYearlyAttendanceOverview', 1000) && typeof loadYearlyAttendanceOverview === 'function') {
                                 try { await loadYearlyAttendanceOverview(); } catch (e) { console.warn('[Realtime] loadYearlyAttendanceOverview', e); }
                             }
                         }
                         if (currentTab === 'import-payslip' && tables.includes('payslips')) {
                             // ตารางสลิปเงินเดือน (ข้อมูลเยอะ — refresh เมื่อเปิดหน้า)
-                        if (this._shouldRefresh('loadYearlyPayslipOverview', 10000) && typeof loadYearlyPayslipOverview === 'function') {
+                        if (this._shouldRefresh('loadYearlyPayslipOverview', 1000) && typeof loadYearlyPayslipOverview === 'function') {
                             try { window.__ypForceReload = true; await loadYearlyPayslipOverview(); } catch (e) { console.warn('[Realtime] loadYearlyPayslipOverview', e); }
                             }
                         }
                         if (currentTab === 'settings' && tables.includes('system_settings')) {
                             // หน้าตั้งค่าระบบ — กันกระทบฟอร์มที่กำลังแก้ไขค้างไว้
-                            if (this._shouldRefresh('loadAdminSettings', 10000) && typeof loadAdminSettings === 'function') {
+                            if (this._shouldRefresh('loadAdminSettings', 1000) && typeof loadAdminSettings === 'function') {
                                 try { await loadAdminSettings(); } catch (e) { console.warn('[Realtime] loadAdminSettings', e); }
                             }
+                        }
+                        if (currentTab === 'audit-logs' && tables.includes('audit_logs') &&
+                            this._shouldRefresh('loadAdminAuditLogs', 500) && typeof loadAdminAuditLogs === 'function') {
+                            try { await loadAdminAuditLogs(); } catch (e) { console.warn('[Realtime] loadAdminAuditLogs', e); }
                         }
                         if (['time_records', 'employees', 'projects', 'attendance_raw'].some(t => tables.includes(t))) {
                             // ⚡ ต้นทุนโครงการ — อินพุตของ Matrix คือ time_records + employees + projects
@@ -13050,10 +13093,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                                     window.__attendanceCycleCache = null;
                                 }
                             } catch (e) {}
-                            // ② refresh Matrix ทั้งตอนหน้าเปิด (10 วิ) และตอนปิด (20 วิ — ข้อมูลพร้อมดูทันทีเมื่อสลับเข้ามา)
-                            //    เฉพาะโหมด Admin (Matrix เป็นเครื่องมือผู้ดูแล/ผู้จัดการ) — พนักงานไม่ต้องโหลดซ้ำ
-                            if (typeof isAdminMode !== 'undefined' && isAdminMode) {
-                                const minMs = (currentTab === 'project-cost' || (currentTab && currentTab.startsWith('project-'))) ? 10000 : 20000;
+                            // ② refresh Matrix เมื่อหน้าเปิดอยู่; ตอนสลับเข้าเมนูจะโหลดข้อมูลสดอีกครั้ง
+                            if (typeof isAdminMode !== 'undefined' && isAdminMode &&
+                                ['project-cost', 'project-matrix', 'project-costing', 'project-insights'].includes(currentTab)) {
+                                const minMs = 1000;
                                 if (this._shouldRefresh('loadProjectCostSection', minMs) && typeof loadProjectCostSection === 'function') {
                                     try { await loadProjectCostSection(); } catch (e) { console.warn('[Realtime] loadProjectCostSection', e); }
                                 }
@@ -13065,12 +13108,107 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     this._flashLiveBadge();
                 },
 
-                // 🔁 Fallback poll — ทำงานเฉพาะเมื่อ Realtime (WebSocket) ไม่เชื่อมต่อ:
+                // 🔁 Fallback poll — ใช้เมื่อ WebSocket ไม่เชื่อมต่อ; ข้อมูล GAS-only poll เฉพาะโมดูลที่เปิดอยู่
                 //    เน็ตเวิร์ก/ไฟร์วอลล์บางที่บล็อก WebSocket → REST ยังใช้ได้ แต่ event ไม่มา
-                //    → รีเฟรชข้อมูลเองเป็นช่วง (45 วิ) เพื่อให้หน้าไม่อัปเดต "เฉพาะเมื่อกด F5"
+                //    → รีเฟรชข้อมูลหลักทุก 15 วิ และตรวจข้อมูล GAS-only เฉพาะหน้าที่กำลังใช้งาน
                 _startFallbackPolling() {
-                    if (this._pollTimer) return;
-                    this._pollTimer = setInterval(() => { this._pollFreshDataWhenDisconnected(); }, 45000);
+                    if (!this._pollTimer) {
+                        this._pollTimer = setInterval(() => { this._pollFreshDataWhenDisconnected(); }, 15000);
+                    }
+                    if (!this._protectedPollTimer) {
+                        this._protectedPollTimer = setInterval(() => { this._pollProtectedAdminData(); }, 5000);
+                    }
+                },
+
+                async _pollProtectedAdminData() {
+                    if (document.hidden || typeof isAdminMode === 'undefined' || !isAdminMode || this._protectedPollRunning) return;
+                    this._protectedPollRunning = true;
+                    try {
+                        if (adminActiveTab === 'geofence-exceptions' && typeof loadAttendanceGeofenceExceptions === 'function') {
+                            const tbody = document.getElementById('geofence-exceptions-body');
+                            const active = document.activeElement;
+                            if (!tbody || !tbody.contains(active) || !active.matches('input, textarea, select')) {
+                                await loadAttendanceGeofenceExceptions({ silent: true });
+                            }
+                        }
+
+                        const now = Date.now();
+                        const warningModal = document.getElementById('admin-leave-tool-modal');
+                        const warningView = document.getElementById('admin-leave-warnings-view');
+                        const warningSearch = document.getElementById('leave-warning-search');
+                        const active = document.activeElement;
+                        if (warningModal && !warningModal.classList.contains('hidden') &&
+                            warningView && !warningView.classList.contains('hidden') &&
+                            typeof loadLeaveWarningRecords === 'function' &&
+                            now - this._lastWarningPoll >= 10000 &&
+                            !(warningSearch && active === warningSearch)) {
+                            this._lastWarningPoll = now;
+                            await loadLeaveWarningRecords({ page: leaveWarningPage, silent: true });
+                        }
+
+                        const projectTabs = ['project-matrix', 'project-cost', 'project-costing', 'project-insights'];
+                        if (projectTabs.includes(adminActiveTab) &&
+                            typeof isStrictFullAdmin === 'function' && isStrictFullAdmin() &&
+                            typeof ensureMatrixRecurringLoaded === 'function' &&
+                        typeof _getActiveRecurringCycleMonth === 'function' &&
+                        typeof _matrixRecurringCache !== 'undefined' &&
+                            now - this._lastRecurringPoll >= 15000) {
+                            const matrixContainer = document.getElementById('project-cost-container');
+                            if (matrixContainer && matrixContainer.contains(active) &&
+                                active.matches('input, textarea, select')) return;
+                            this._lastRecurringPoll = now;
+                            const cycleMonth = _getActiveRecurringCycleMonth();
+                            if (!cycleMonth) return;
+                            const previous = _matrixRecurringCache[cycleMonth];
+                            const previousState = previous ? JSON.stringify({
+                                items: previous.items,
+                                entries: Array.from(previous.entryMap.entries()).sort((a, b) => a[0].localeCompare(b[0]))
+                            }) : '';
+                            delete _matrixRecurringCache[cycleMonth];
+                            const fresh = await ensureMatrixRecurringLoaded(cycleMonth);
+                            if (!fresh) return;
+                            const nextState = JSON.stringify({
+                                items: fresh.items,
+                                entries: Array.from(fresh.entryMap.entries()).sort((a, b) => a[0].localeCompare(b[0]))
+                            });
+                            if (previousState !== nextState) {
+                                if (matrixViewMode === 'recurring' && typeof _renderRecurringMatrixTable === 'function') {
+                                    _renderRecurringMatrixTable(cycleMonth, getBillingCycleDates(cycleMonth), fresh);
+                                } else if (typeof renderSummaryMatrix === 'function') {
+                                    renderSummaryMatrix();
+                                }
+                                const managerModal = document.getElementById('modal-recurring-items-manager');
+                                if (managerModal && !managerModal.classList.contains('hidden') &&
+                                    typeof renderRecurringItemsManagerBody === 'function') {
+                                    renderRecurringItemsManagerBody(fresh.items);
+                                }
+                            }
+                        }
+                    } catch (error) {
+                        console.warn('[Realtime] protected-data poll failed:', error);
+                    } finally {
+                        this._protectedPollRunning = false;
+                    }
+                },
+
+                async _refreshActiveAdminModule() {
+                    const tabLoaders = {
+                        'employees': 'loadAdminEmployees', 'holidays': 'loadAdminHolidays',
+                        'announcements': 'loadAdminAnnouncements', 'scan-devices': 'loadScanDevices',
+                        'face-logs': 'loadAdminFaceLogs', 'face-enroll': 'loadAdminFaceEnroll',
+                        'import-time': 'loadYearlyAttendanceOverview', 'import-payslip': 'loadYearlyPayslipOverview',
+                        'project-cost': 'loadProjectCostSection', 'project-matrix': 'loadProjectCostSection',
+                        'project-costing': 'loadProjectCostSection', 'project-insights': 'loadProjectCostSection',
+                        'audit-logs': 'loadAdminAuditLogs', 'settings': 'loadAdminSettings'
+                    };
+                    const fnName = tabLoaders[adminActiveTab];
+                    if (!fnName) return;
+                    const fnRef = (typeof globalThis !== 'undefined' && typeof globalThis[fnName] === 'function')
+                        ? globalThis[fnName]
+                        : (typeof window !== 'undefined' && typeof window[fnName] === 'function') ? window[fnName] : null;
+                    if (fnRef) {
+                        try { await fnRef(); } catch (error) { console.warn('[Realtime] active Admin module refresh failed:', error); }
+                    }
                 },
 
                 // 🔄 เก็บข้อมูลที่พลาดไประหว่าง WebSocket หลุด (เมื่อเชื่อมกลับมาแล้ว)
@@ -13079,10 +13217,19 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     try {
                         const adminMode = (typeof isAdminMode !== 'undefined' && isAdminMode);
                         if (adminMode) {
+                            if (typeof isLoggedIn !== 'undefined' && isLoggedIn &&
+                                typeof currentEmployeeId !== 'undefined' && currentEmployeeId &&
+                                typeof loadAllData === 'function') {
+                                try { await loadAllData(); } catch (e) { console.warn('[Realtime] catch-up loadAllData:', e); }
+                            }
                             if (typeof loadAdminApprovals === 'function') {
                                 if (typeof adminApprovalsLoadedOnce !== 'undefined') adminApprovalsLoadedOnce = false;
                                 try { await loadAdminApprovals(); } catch (e) { console.warn('[Realtime] catch-up approvals:', e); }
                             }
+                            await this._refreshActiveAdminModule();
+                            this._lastWarningPoll = 0;
+                            this._lastRecurringPoll = 0;
+                            await this._pollProtectedAdminData();
                         } else if (typeof isLoggedIn !== 'undefined' && isLoggedIn && typeof currentEmployeeId !== 'undefined' && currentEmployeeId && typeof loadAllData === 'function') {
                             try { await loadAllData(); } catch (e) { console.warn('[Realtime] catch-up loadAllData:', e); }
                         }
@@ -13092,9 +13239,10 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 async _pollFreshDataWhenDisconnected() {
                     if (document.hidden) return;              // แท็บไม่ได้เปิดอยู่ → ข้าม (ประหยัด)
                     if (this._status === 'connected') return;  // Realtime ปกติดี → ใช้ realtime ตามเดิม
-                    if (this._lastPollLog && (Date.now() - this._lastPollLog) < 60000) return;
-                    this._lastPollLog = Date.now();
-                    console.warn('[Realtime] ⚠️ WebSocket ไม่เชื่อมต่อ — ใช้โหมดสำรอง: รีเฟรชข้อมูลเอง (fallback poll)');
+                    if (!this._lastPollLog || (Date.now() - this._lastPollLog) >= 60000) {
+                        this._lastPollLog = Date.now();
+                        console.warn('[Realtime] ⚠️ WebSocket ไม่เชื่อมต่อ — ใช้โหมดสำรอง: รีเฟรชข้อมูลเอง (fallback poll)');
+                    }
                     try {
                         const adminMode = (typeof isAdminMode !== 'undefined' && isAdminMode);
                         const empLoggedIn = (typeof isLoggedIn !== 'undefined' && isLoggedIn && typeof currentEmployeeId !== 'undefined' && currentEmployeeId);
@@ -13107,24 +13255,8 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                                     await loadAdminApprovals();
                                 } catch (e) { console.warn('[Realtime] poll loadAdminApprovals:', e); }
                             }
-                            const tabLoaders = {
-                                'employees': 'loadAdminEmployees', 'holidays': 'loadAdminHolidays',
-                                'announcements': 'loadAdminAnnouncements', 'scan-devices': 'loadScanDevices',
-                                'face-logs': 'loadAdminFaceLogs', 'face-enroll': 'loadAdminFaceEnroll',
-                                'import-time': 'loadYearlyAttendanceOverview', 'import-payslip': 'loadYearlyPayslipOverview',
-                                'project-cost': 'loadProjectCostSection', 'project-matrix': 'loadProjectCostSection',
-                                'project-costing': 'loadProjectCostSection', 'project-insights': 'loadProjectCostSection',
-                                'audit-logs': 'loadAdminAuditLogs',
-                                'settings': 'loadAdminSettings'
-                            };
-                            const cur = (typeof adminActiveTab !== 'undefined') ? adminActiveTab : 'dashboard';
-                            const fnName = tabLoaders[cur];
-                            if (fnName) {
-                                const fnRef = (typeof globalThis !== 'undefined' && typeof globalThis[fnName] === 'function')
-                                    ? globalThis[fnName]
-                                    : (typeof window !== 'undefined' && typeof window[fnName] === 'function') ? window[fnName] : null;
-                                if (fnRef) { try { await fnRef(); } catch (e) { console.warn('[Realtime] poll ' + fnName + ':', e); } }
-                            }
+                            await this._refreshActiveAdminModule();
+                            await this._pollProtectedAdminData();
                         } else if (empLoggedIn && typeof loadAllData === 'function') {
                             // พนักงาน: โหลดข้อมูลส่วนตัวใหม่ (สดจาก Supabase)
                             await loadAllData();
@@ -13141,7 +13273,11 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                             if (this._status === 'disconnected') {
                                 this.subscribe();
                             } else if (this._status === 'connected' && typeof isLoggedIn !== 'undefined' && isLoggedIn && typeof currentEmployeeId !== 'undefined' && currentEmployeeId) {
-                                if (typeof loadAllData === 'function') loadAllData().catch(() => {});
+                                if (typeof isAdminMode !== 'undefined' && isAdminMode) {
+                                    this._catchUpMissedChanges();
+                                } else if (typeof loadAllData === 'function') {
+                                    loadAllData().catch(() => {});
+                                }
                             }
                         }
                     });
@@ -17428,28 +17564,23 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
             }
 
             // === 🟢 CLIENT CACHE LAYER (Phase B-1) ===
-            // Cache TTL แยกตามชนิดข้อมูล — ข้อมูลที่เปลี่ยนช้า cache นาน, ข้อมูล realtime cache สั้น
+            // ข้อมูลธุรกิจต้องอ่านค่าล่าสุดเสมอ; in-flight requests ยัง deduplicate ได้
             const CACHE_TTL = {
-                // ข้อมูลที่เปลี่ยนช้ามาก → cache นาน
-                getEmployee:           10 * 60_000,  // 10 นาที — ข้อมูลส่วนตัวเปลี่ยนช้า
-                getEmployeeData:       10 * 60_000,  // alias
-                getSystemSettings:     0,            // ห้าม cache — system_settings ต้องมีผลทันที
-                getAnnouncements:      5 * 60_000,   // 5 นาที
-                getHolidays:           60 * 60_000,  // 1 ชั่วโมง — วันหยุดเปลี่ยนปีละครั้ง
-                getProjects:           15 * 60_000,  // 15 นาที
-                getAllEmployees:       5 * 60_000,   // 5 นาที — รายชื่อพนักงานเปลี่ยนไม่บ่อย
-                getAdminBulkData:      2 * 60_000,   // [OPTIMIZE] 2 นาที — server cache อยู่แล้ว 10 นาที
-
-                // ข้อมูล transaction ที่อาจเปลี่ยน → cache สั้น
-                getTimeRecords:        60_000,       // 1 นาที — เวลางานอาจเพิ่งบันทึก
-                getLeaveRequests:      60_000,       // 1 นาที
-                getAdvanceRequests:    60_000,       // 1 นาที
-                getTimeCorrections:    60_000,       // 1 นาที
-                getPayslips:           5 * 60_000,   // 5 นาที — สลิปอัปโหลดทีละงวด
-                getProjectCostData:    3 * 60_000,   // [OPTIMIZE] 3 นาที — server cache อยู่แล้ว
-
-                // ข้อมูล dashboard รวม → cache สั้น เพราะอาจมี transaction ใหม่
-                getDashboardData:      30_000,       // 30 วินาที
+                getEmployee:           0,
+                getEmployeeData:       0,
+                getSystemSettings:     0,
+                getAnnouncements:      0,
+                getHolidays:           0,
+                getProjects:           0,
+                getAllEmployees:       0,
+                getAdminBulkData:      0,
+                getTimeRecords:        0,
+                getLeaveRequests:      0,
+                getAdvanceRequests:    0,
+                getTimeCorrections:    0,
+                getPayslips:           0,
+                getProjectCostData:    0,
+                getDashboardData:      0,
 
                 default:               30_000        // fallback 30s
             };
@@ -21882,16 +22013,13 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         if (typeof switchTab === 'function') {
                             switchTab('summary');
                         }
-                        // ⚡ เรียลไทม์: ตรวจสอบแคชก่อนโหลดใหม่ ป้องกัน Double Render และหน้ากระตุกเมื่อข้อมูลพร้อมอยู่แล้ว
                         const currentMonth = (() => {
                             const sel = document.getElementById('billingMonth');
                             return sel ? sel.value : (typeof getCurrentBillingMonthValue === 'function' ? getCurrentBillingMonthValue() : '');
                         })();
-                        const isCurMonth = (typeof getCurrentBillingMonthValue === 'function') && (currentMonth === getCurrentBillingMonthValue());
                         const cacheKey = `pc_data_${currentMonth}`;
-                        const cached = window.__pcDataCache && window.__pcDataCache[cacheKey];
-                        const isCacheFresh = cached && cached.attendanceData && (Date.now() - cached.ts) < 180000;
-                        if (!isCacheFresh && typeof loadSheetData === 'function' && !window.__isLoadingSheetData) {
+                        if (window.__pcDataCache) delete window.__pcDataCache[cacheKey];
+                        if (typeof loadSheetData === 'function' && !window.__isLoadingSheetData) {
                             loadSheetData();
                         }
                     } else if (typeof initializeProjectCostPage === 'function') {
@@ -21911,11 +22039,9 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                             const sel = document.getElementById('billingMonth');
                             return sel ? sel.value : (typeof getCurrentBillingMonthValue === 'function' ? getCurrentBillingMonthValue() : '');
                         })();
-                        const isCurMonth = (typeof getCurrentBillingMonthValue === 'function') && (currentMonth === getCurrentBillingMonthValue());
                         const cacheKey = `pc_data_${currentMonth}`;
-                        const cached = window.__pcDataCache && window.__pcDataCache[cacheKey];
-                        const isCacheFresh = cached && cached.attendanceData && (Date.now() - cached.ts) < 180000;
-                        if (!isCacheFresh && typeof loadSheetData === 'function' && !window.__isLoadingSheetData) {
+                        if (window.__pcDataCache) delete window.__pcDataCache[cacheKey];
+                        if (typeof loadSheetData === 'function' && !window.__isLoadingSheetData) {
                             loadSheetData();
                         }
                     } else if (typeof initializeProjectCostPage === 'function') {
@@ -26889,7 +27015,9 @@ async function loadAdminEmployees() {
                     leaveWarningSearchTimer = null;
                 }
                 const requestToken = ++leaveWarningRequestToken;
-                body.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-slate-500"><i class="fa-solid fa-spinner fa-pulse" aria-hidden="true"></i> กำลังโหลดทะเบียน…</td></tr>';
+                if (!options.silent || !leaveWarningLoadedOnce) {
+                    body.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-slate-500"><i class="fa-solid fa-spinner fa-pulse" aria-hidden="true"></i> กำลังโหลดทะเบียน…</td></tr>';
+                }
                 try {
                     const apiUrl = SERVER_API_URL || window.HRBT_CONFIG?.getGasUrl?.() || window.GAS_WEB_APP_URL || '/api/gas-proxy';
                     const result = await fetchWithTimeout(apiUrl, {
@@ -26935,8 +27063,10 @@ async function loadAdminEmployees() {
                     if (requestToken !== leaveWarningRequestToken) return;
                     console.error('[loadLeaveWarningRecords] API error:', error);
                     const errorMessage = (error.message || '').toString();
-                    body.innerHTML = `<tr><td colspan="9" class="py-6 text-center text-rose-600">โหลดทะเบียนไม่สำเร็จ: ${escapeHtml(errorMessage)}${errorMessage.toLowerCase().includes('migration') ? ' กรุณารันส่วน warning_records ใน supabase_rebuild_all.sql ก่อนใช้งาน' : ''}</td></tr>`;
-                    updateLeaveWarningPagination();
+                    if (!options.silent || !leaveWarningLoadedOnce) {
+                        body.innerHTML = `<tr><td colspan="9" class="py-6 text-center text-rose-600">โหลดทะเบียนไม่สำเร็จ: ${escapeHtml(errorMessage)}${errorMessage.toLowerCase().includes('migration') ? ' กรุณารันส่วน warning_records ใน supabase_rebuild_all.sql ก่อนใช้งาน' : ''}</td></tr>`;
+                        updateLeaveWarningPagination();
+                    }
                 }
             }
 
