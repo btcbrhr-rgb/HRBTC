@@ -4432,7 +4432,7 @@
 
         <!-- เมนู "อื่นๆ" (สลิป/เบิกเงินล่วงหน้า) -->
         <div class="flex-1 flex justify-center">
-            <button onclick="toggleMoreMenu()" id="nav-more"
+            <button onclick="toggleMoreMenu()" id="nav-more" aria-controls="more-menu-panel" aria-expanded="false"
                 class="flex flex-col items-center gap-1 text-slate-400 transition">
                 <span class="text-lg"><i class="fa-solid fa-ellipsis"></i></span>
                 <span class="text-[10px] font-medium">เมนูอื่นๆ</span>
@@ -14339,7 +14339,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                     const morePanel = document.getElementById("more-menu-panel");
                     const navMoreBtn = document.getElementById("nav-more");
                     if (morePanel && navMoreBtn && !navMoreBtn.contains(e.target) && !morePanel.contains(e.target)) {
-                        morePanel.classList.add("hidden");
+                        closeMoreMenu();
                     }
                 });
             };
@@ -21241,6 +21241,7 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
             }
 
             function navigateTo(target) {
+                closeMoreMenu();
                 if (isLoggedIn && !canUseEmployeeApp()) {
                     showToast("บัญชีนี้ไม่ได้รับอนุญาตให้เข้าโหมดพนักงาน", "warning");
                     if (hasAdminModeAccess()) enterAdminMode();
@@ -21267,8 +21268,6 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                         section.classList.add("hidden");
                     }
                 });
-
-                document.getElementById("more-menu-panel").classList.add("hidden");
 
                 const targetSection = document.getElementById(`page-${target}`);
                 if (targetSection) {
@@ -21379,13 +21378,42 @@ function renderRowsInChunks(bodyEl, rowsHtml, emptyMessage, colspan, chunkSize =
                 updateHeaderEmployeeInfo();
             }
 
+            function closeMoreMenu() {
+                const panel = document.getElementById("more-menu-panel");
+                const button = document.getElementById("nav-more");
+                if (panel) panel.classList.add("hidden");
+                if (button) button.setAttribute("aria-expanded", "false");
+            }
+
             function toggleMoreMenu() {
                 const panel = document.getElementById("more-menu-panel");
-                panel.classList.toggle("hidden");
+                const button = document.getElementById("nav-more");
+                if (!panel) return;
+                const isOpen = !panel.classList.toggle("hidden");
+                if (button) button.setAttribute("aria-expanded", String(isOpen));
             }
 
             function selectMoreMenu(target) {
                 navigateTo(target);
+            }
+
+            document.addEventListener("pointerdown", function (event) {
+                const panel = document.getElementById("more-menu-panel");
+                const button = document.getElementById("nav-more");
+                if (panel && button && !button.contains(event.target) && !panel.contains(event.target)) {
+                    closeMoreMenu();
+                }
+            }, true);
+
+            document.addEventListener("keydown", function (event) {
+                if (event.key === "Escape") closeMoreMenu();
+            });
+
+            const moreMenuPanel = document.getElementById("more-menu-panel");
+            if (moreMenuPanel) {
+                moreMenuPanel.addEventListener("click", function (event) {
+                    if (event.target.closest && event.target.closest("button")) closeMoreMenu();
+                });
             }
 
             function isValidAppsScriptUrl(url) {
