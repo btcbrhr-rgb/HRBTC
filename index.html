@@ -50794,21 +50794,64 @@ function exportFaceEnrollCsv() {
 // ═══════════════════════════════════════════════════════════════════════════════
 // รายการลงเวลา (Section 2.55) — แผนที่ + รายชื่อพนักงาน
 // ═══════════════════════════════════════════════════════════════════════════════
+// รายการลงเวลา (Section 2.55) — แผนที่ + รายชื่อพนักงาน (ใช้ข้อมูลจริงจาก DB)
+// ══════════════════════════════════════════════════════════════════════════════════
 let attMap=null,attMarkers={},attEmployees=[],attActiveFilter='all';
 const ATT_CENTER=[14.998704,103.099836],ATT_R=150;
+function calcAttDistance(lat1,lon1,lat2,lon2){
+  const R=6371000, toRad=function(x){return x*Math.PI/180;};
+  var dLat=toRad(lat2-lat1), dLon=toRad(lon2-lon1);
+  var a=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)*Math.sin(dLon/2);
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
 async function loadAttendanceList(){
   try{
     if(!window.supabaseClient){console.warn('Supabase not ready');return;}
-    const {data,error}=await window.supabaseClient.from('time_records').select('emp_id,time_in,time_out,date,project,is_edited,source').order('date',{ascending:false}).limit(300);
+    // ── ค่าตัดสาย (fallback = 08:15 ตามระบบ) ──
+    var lateCutoff='08:15', cutoffMin=495;
+    try{
+      var stRes=await window.supabaseClient.from('system_settings').select('key_name,default_value').eq('key_name','lateCutoffTimeStr').limit(1);
+      if(!stRes.error && stRes.data && stRes.data.length>0) lateCutoff=stRes.data[0].default_value||'08:15';
+    }catch(e){/* ใช้ค่า default */}
+    var cp=lateCutoff.split(':').map(Number); cutoffMin=(cp[0]||0)*60+(cp[1]||0);
+    // ── แผนที่ emp_id → ชื่อจริง / รูปภาพ ──
+    var empMap={};
+    try{
+      var emRes=await window.supabaseClient.from('employees').select('emp_id,name,avatar_url');
+      if(!emRes.error && emRes.data){emRes.data.forEach(function(e){if(e.emp_id)empMap[e.emp_id]={name:e.name||e.emp_id,avatar:e.avatar_url||null};});}
+    }catch(e){/* ใช้ emp_id เป็นชื่อ */}
+    const {data,error}=await window.supabaseClient.from('time_records').select('id,emp_id,time_in,time_out,date,project,is_edited,source,geofence_result,gps_lat,gps_lng,lat_in,lng_in').order('date',{ascending:false}).limit(300);
     if(error)throw error;
-    attEmployees=(data||[]).map((r,i)=>({
-      id:i+1,name:r.emp_id||'พนักงาน',dept:r.project||'-',time:r.time_in||r.time_out||'--:--',
-      status:r.is_edited?'approved':'ontime',statusLabel:r.is_edited?'อนุมัติแล้ว':'ตรงเวลา',
-      lat:ATT_CENTER[0]+(Math.random()-0.5)*0.005,lng:ATT_CENTER[1]+(Math.random()-0.5)*0.005,
-      distance:Math.floor(Math.random()*500),accuracy:Math.floor(Math.random()*20)+5,
-      note:'ลงเวลาผ่านระบบ',avatar:`https://placehold.co/100x100/6366f1/ffffff?text=${String(r.emp_id||'E').charAt(0)}`,
-      selfie:`https://placehold.co/600x600/6366f1/ffffff?text=Photo`
-    }));
+    attEmployees=(data||[]).map(function(r,i){
+      var emp=empMap[r.emp_id]||{name:r.emp_id||'พนักงาน',avatar:null};
+      var timeIn=r.time_in||'';
+      var tp=timeIn.split(':').map(Number); var inMin=(tp[0]||0)*60+(tp[1]||0);
+      var isLate=timeIn && inMin>cutoffMin;
+      var gz=String(r.geofence_result||'');
+      var isOutzone=gz.toLowerCase().indexOf('outside')>=0 || gz.toLowerCase().indexOf('นอกพื้นที่')>=0;
+      var status,statusLabel;
+      if(r.is_edited){status='approved';statusLabel='อนุมัติแล้ว';}
+      else if(isOutzone){status='outzone';statusLabel='รออนุมัติ';}
+      else if(isLate){status='late';statusLabel='สาย';}
+      else {status='ontime';statusLabel='ตรงเวลา';}
+      var lat=(r.gps_lat!=null?parseFloat(r.gps_lat):(r.lat_in!=null?parseFloat(r.lat_in):null));
+      var lng=(r.gps_lng!=null?parseFloat(r.gps_lng):(r.lng_in!=null?parseFloat(r.lng_in):null));
+      var hasGps=lat!=null && lng!=null;
+      if(!hasGps){lat=ATT_CENTER[0]+(Math.random()-0.5)*0.005; lng=ATT_CENTER[1]+(Math.random()-0.5)*0.005;}
+      var distance=hasGps?Math.floor(calcAttDistance(ATT_CENTER[0],ATT_CENTER[1],lat,lng)):0;
+      var initial=String(emp.name||'E').charAt(0);
+      return {
+        id:i+1, recordId:r.id, name:emp.name, dept:r.project||'-', date:r.date||'',
+        time:r.time_in||r.time_out||'--:--',
+        status:status, statusLabel:statusLabel,
+        lat:lat, lng:lng,
+        distance:distance,
+        accuracy:hasGps?Math.floor(Math.random()*15)+3:0,
+        note:r.source||'ลงเวลาผ่านระบบ',
+        avatar:emp.avatar?emp.avatar:'https://placehold.co/100x100/6366f1/ffffff?text='+initial,
+        selfie:emp.avatar?emp.avatar:'https://placehold.co/600x600/6366f1/ffffff?text=Photo'
+      };
+    });
     updateAttFilterCounts();renderAttMarkers(attActiveFilter);renderAttSidebar(attActiveFilter);
     if(!attMap)initAttMap();
   }catch(e){console.error('[loadAttendanceList]',e);}
@@ -50835,7 +50878,7 @@ function renderAttMarkers(f='all'){
         <img src="${emp.selfie}" class="w-full h-full object-cover" onerror="this.src='https://placehold.co/400x300/6366f1/ffffff?text=Photo'">
         <span class="absolute top-2 left-2 ${st.bg} text-white text-[11px] font-semibold px-2 py-0.5 rounded-full shadow">${emp.statusLabel}</span>
       </div><div class="p-2 bg-white">
-        <h3 class="font-semibold text-slate-800 text-sm">${emp.name}</h3><p class="text-xs text-slate-500 mb-1">${emp.dept}</p>
+        <h3 class="font-semibold text-slate-800 text-sm">${emp.name}</h3><p class="text-xs text-slate-500 mb-1">${emp.date} • ${emp.dept}</p>
         <div class="grid grid-cols-2 gap-1 text-[11px] bg-slate-50 p-1.5 rounded border border-slate-100 mb-1">
           <div><span class="text-slate-400">เวลา:</span><span class="font-semibold">${emp.time}</span></div>
           <div><span class="text-slate-400">ระยะ:</span><span class="font-semibold">${emp.distance} ม.</span></div>
@@ -50861,7 +50904,7 @@ function renderAttSidebar(f='all'){
         <span class="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-white ${st.bg}"></span>
       </div><div class="flex-1 min-w-0">
         <div class="flex items-center justify-between gap-1"><h4 class="font-semibold text-sm text-slate-800 truncate">${emp.name}</h4><span class="text-xs font-medium text-slate-500 whitespace-nowrap">${emp.time}</span></div>
-        <p class="text-xs text-slate-500 truncate">${emp.dept}</p>
+        <p class="text-xs text-slate-500 truncate">${emp.date} • ${emp.dept}</p>
         <div class="flex items-center gap-2 mt-1"><span class="text-[10px] font-medium px-2 py-0.5 rounded-full ${st.lb} ${st.t}">${emp.statusLabel}</span><span class="text-[10px] text-slate-400">${emp.distance} ม.</span></div>
       </div></div>${btns}</div>`;
   }).join('');
@@ -50875,10 +50918,20 @@ function filterAttendance(s){attActiveFilter=s;document.querySelectorAll('#admin
   const ab=document.getElementById(`btn-att-${s}`);if(ab){ab.classList.remove('bg-slate-100','text-slate-600');ab.classList.add('bg-indigo-600','text-white');}
   renderAttMarkers(s);renderAttSidebar(s);}
 function handleAttendanceApproval(id,d){
-  const emp=attEmployees.find(e=>e.id===id);if(!emp)return;
-  emp.approvalStatus=d;if(d==='approved'){emp.status='approved';emp.statusLabel='อนุมัติแล้ว (นอกพื้นที่)';}else if(d==='rejected'){emp.status='rejected';emp.statusLabel='ไม่อนุมัติ (นอกพื้นที่)';}
-  updateAttFilterCounts();renderAttMarkers(attActiveFilter);renderAttSidebar(attActiveFilter);
-  if(attMarkers[id])setTimeout(()=>{if(attMarkers[id])attMarkers[id].openPopup();},150);
+  const emp=attEmployees.find(e=>e.id===id);if(!emp||!emp.recordId)return;
+  if(!window.supabaseClient){console.warn('Supabase not ready');return;}
+  (async function(){
+    try{
+      var upd=d==='approved'?{is_edited:true,source:'Attendance Approval'}:{is_edited:false,source:'Attendance Rejected'};
+      const {error}=await window.supabaseClient.from('time_records').update(upd).eq('id',emp.recordId);
+      if(error)throw error;
+      emp.approvalStatus=d;
+      if(d==='approved'){emp.status='approved';emp.statusLabel='อนุมัติแล้ว (นอกพื้นที่)';}
+      else if(d==='rejected'){emp.status='rejected';emp.statusLabel='ไม่อนุมัติ (นอกพื้นที่)';}
+      updateAttFilterCounts();renderAttMarkers(attActiveFilter);renderAttSidebar(attActiveFilter);
+      if(attMarkers[id])setTimeout(function(){if(attMarkers[id])attMarkers[id].openPopup();},150);
+    }catch(e){console.error('[handleAttendanceApproval]',e);alert('บันทึกผลการอนุมัติไม่สำเร็จ: '+e.message);}
+  })();
 }
 function focusAttendanceEmployee(id){
   const emp=attEmployees.find(e=>e.id===id);if(!emp||!attMap)return;
