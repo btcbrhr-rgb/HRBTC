@@ -6302,10 +6302,10 @@
                                 <span id="att-hub-map-summary" class="text-xs font-semibold text-slate-700" role="status" aria-live="polite">0 พิกัดจริง</span>
                             </div>
                         </div>
-                        <div class="grid grid-cols-1 lg:grid-cols-12">
-                            <div id="att-hub-map-list" class="lg:col-span-4 max-h-[460px] overflow-y-auto divide-y divide-slate-100 border-b lg:border-b-0 lg:border-r border-slate-200"></div>
-                            <div class="lg:col-span-8 relative isolate min-h-[380px] lg:min-h-[460px] bg-slate-100">
-                                <div id="att-hub-all-map" class="w-full h-[380px] lg:h-[460px] z-0" aria-label="แผนที่ตำแหน่งลงเวลาจริง"></div>
+                        <div id="att-hub-map-split" class="flex flex-col lg:flex-row lg:h-[calc(100vh-18.5rem)] lg:min-h-[460px]">
+                            <div id="att-hub-map-list" class="w-full lg:w-[290px] xl:w-[310px] shrink-0 max-h-[260px] lg:max-h-none lg:h-full overflow-y-auto divide-y divide-slate-100 border-b lg:border-b-0 lg:border-r border-slate-200"></div>
+                            <div class="flex-1 min-w-0 relative isolate min-h-[380px] lg:min-h-0 lg:h-full bg-slate-100">
+                                <div id="att-hub-all-map" class="w-full h-[380px] lg:h-full z-0" aria-label="แผนที่ตำแหน่งลงเวลาจริง"></div>
                                 <!-- Floating Quick-Jump Location Selector (ดึงข้อมูลจริงจากพื้นที่ลงเวลา & พิกัดเครื่องสแกน ไม่ซ้ำซ้อน) -->
                                 <div id="att-hub-map-loc-panel" class="absolute top-3 right-3 z-[1000] flex flex-col gap-1.5 bg-white/95 backdrop-blur-sm p-2 rounded-2xl shadow-lg border border-slate-200/80 max-h-[calc(100%-24px)] w-[196px] max-w-[calc(100%-24px)]">
                                     <div class="flex items-center justify-between px-1 shrink-0 gap-2">
@@ -6319,7 +6319,7 @@
                                         </button>
                                     </div>
                                     <div id="att-hub-map-loc-body" class="flex flex-col gap-1.5 min-h-0 flex-1">
-                                        <div id="att-hub-map-loc-list" class="flex flex-col gap-1.5 overflow-y-auto pr-0.5 max-h-[260px] lg:max-h-[310px] min-h-0">
+                                        <div id="att-hub-map-loc-list" class="flex flex-col gap-1.5 overflow-y-auto pr-0.5 max-h-[240px] lg:max-h-none min-h-0 flex-1">
                                             <div class="text-[10px] text-slate-400 px-1 py-2 text-center">กำลังโหลดจุดพิกัด…</div>
                                         </div>
                                         <button type="button" onclick="setAttendanceHubMode('geofence-zones')" class="mt-0.5 bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-semibold px-2.5 py-2 rounded-xl transition flex items-center justify-center gap-1.5 whitespace-nowrap shadow-sm shrink-0">
@@ -6518,6 +6518,22 @@
                                             <p id="geofence-location-status" class="min-h-4 text-[10px] text-slate-500" role="status" aria-live="polite">ใช้ GPS คลิกแผนที่ หรือกรอกพิกัดเพื่อกำหนดตำแหน่ง</p>
                                         </div>
                                     </div>
+                                </div>
+
+                                <!-- Backfill Historical GPS Bar -->
+                                <div id="geofence-backfill-bar" class="px-4 sm:px-5 py-2.5 bg-indigo-50/60 border-t border-indigo-100 flex flex-wrap items-center justify-between gap-2.5">
+                                    <div class="flex flex-wrap items-center gap-3 text-[11px] text-slate-700 min-w-0">
+                                        <span class="font-bold text-indigo-900 inline-flex items-center gap-1.5 whitespace-nowrap">
+                                            <i class="fa-solid fa-clock-rotate-left text-indigo-600" aria-hidden="true"></i> กระจายพิกัดให้ข้อมูลเก่า
+                                        </span>
+                                        <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                                            <input id="geofence-backfill-overwrite" type="checkbox" class="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-600">
+                                            <span>อัปเดตทับพิกัดเดิม (ไม่ทับ Web / มือถือ / raw GPS)</span>
+                                        </label>
+                                    </div>
+                                    <button type="button" id="geofence-backfill-btn" onclick="backfillGeofenceGpsRecords()" disabled class="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-white hover:bg-indigo-100 px-3.5 text-xs font-bold text-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed transition whitespace-nowrap">
+                                        <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> กระจายพิกัดย้อนหลังลง time_records
+                                    </button>
                                 </div>
 
                                 <!-- Action Footer -->
@@ -52819,11 +52835,37 @@ function renderAttendanceHubMapZonesOverlay_() {
   });
 }
 
+let attHubMapResizeBound = false;
+function syncAttendanceHubMapHeight_() {
+  const splitEl = document.getElementById('att-hub-map-split');
+  if (!splitEl) return;
+  const mapPanel = document.getElementById('att-hub-map-panel');
+  if (mapPanel && mapPanel.classList.contains('hidden')) return;
+  if (window.innerWidth >= 1024) {
+    const rect = splitEl.getBoundingClientRect();
+    const bottomGap = 22; // matches lg:pb-5 (20px) + border margin
+    const targetH = Math.max(420, Math.floor(window.innerHeight - rect.top - bottomGap));
+    splitEl.style.height = targetH + 'px';
+  } else {
+    splitEl.style.height = '';
+  }
+  if (attHubAllMap) {
+    try { attHubAllMap.invalidateSize(); } catch (e) {}
+  }
+}
+
 function renderAttendanceHubMapPanel() {
   const listEl = document.getElementById('att-hub-map-list');
   const summaryEl = document.getElementById('att-hub-map-summary');
   const mapEl = document.getElementById('att-hub-all-map');
   if (!listEl || !mapEl) return;
+  if (!attHubMapResizeBound) {
+    attHubMapResizeBound = true;
+    window.addEventListener('resize', () => {
+      if (attHubMode === 'map') syncAttendanceHubMapHeight_();
+    });
+  }
+  syncAttendanceHubMapHeight_();
 
   if (typeof attendanceGeofenceLoaded !== 'undefined' && !attendanceGeofenceLoaded &&
       typeof loadAttendanceGeofenceSettings === 'function' && (hasAdminMenuPermission('geofence-exceptions') || hasAdminMenuPermission('settings'))) {
@@ -52873,12 +52915,12 @@ function renderAttendanceHubMapPanel() {
         const badgeText = outzone ? 'นอกเขต' : (!hasGps ? 'ไม่มี GPS' : (gps.source === 'scanner' ? 'เครื่องสแกน' : 'มี GPS'));
         return `
           <button type="button" onclick="${hasGps ? `focusAttendanceHubMapMarker(${gps.lat}, ${gps.lng}, '${escapeHtml(item.empId)}')` : `selectAttendanceHubEmployee('${escapeHtml(item.empId)}'); setAttendanceHubMode('master');`}"
-            class="w-full text-left p-3 hover:bg-slate-50 transition flex items-center justify-between gap-2">
+            class="w-full text-left px-3 py-2.5 hover:bg-slate-50 transition flex items-center justify-between gap-2">
             <div class="min-w-0">
-              <div class="font-semibold text-xs text-slate-900">${escapeHtml(item.name)}</div>
-              <div class="text-[11px] text-slate-500">${escapeHtml(item.rec.time_in || '--:--')} – ${escapeHtml(item.rec.time_out || '--:--')} · ${escapeHtml(item.rec.project || '-')}</div>
+              <div class="font-semibold text-xs text-slate-900 leading-snug">${escapeHtml(item.name)}</div>
+              <div class="text-[11px] text-slate-500 leading-snug">${escapeHtml(item.rec.time_in || '--:--')} – ${escapeHtml(item.rec.time_out || '--:--')} · ${escapeHtml(item.rec.project || '-')}</div>
             </div>
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${badgeClass}">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 whitespace-nowrap ${badgeClass}">
               ${badgeText}
             </span>
           </button>`;
@@ -52931,7 +52973,7 @@ function renderAttendanceHubMapPanel() {
     const bounds = window.L.latLngBounds(withGps.map(x => [x.lat, x.lng]));
     attHubAllMap.fitBounds(bounds, { padding: [36, 36], maxZoom: 16 });
   }
-  setTimeout(() => { try { attHubAllMap.invalidateSize(); } catch (e) {} }, 100);
+  setTimeout(() => { syncAttendanceHubMapHeight_(); }, 100);
 }
 
 function focusAttendanceHubMapMarker(lat, lng, empId) {
@@ -53007,6 +53049,10 @@ function syncAttendanceGeofenceMasterUI_(project) {
       badgeEl.textContent = 'ยังไม่ตั้งค่า';
     }
   }
+  const backfillBtn = document.getElementById('geofence-backfill-btn');
+  const backfillOverwrite = document.getElementById('geofence-backfill-overwrite');
+  if (backfillOverwrite) backfillOverwrite.checked = false;
+  if (backfillBtn) backfillBtn.disabled = !policy;
   renderAttendanceGeofenceMasterList_();
 }
 
@@ -53381,6 +53427,80 @@ async function backfillScannerGpsRecords() {
     if (typeof showToast === 'function') showToast('กระจายพิกัดย้อนหลังไม่สำเร็จ: ' + (err.message || err), 'error');
   } finally {
     if (btn) btn.disabled = !_isScannerHasGps_(dev);
+  }
+}
+
+async function backfillGeofenceGpsRecords() {
+  const select = document.getElementById('geofence-project-select');
+  const project = String((select && select.value) || '').trim();
+  if (!project) {
+    if (typeof showToast === 'function') showToast('กรุณาเลือกโครงการก่อนกระจายพิกัดย้อนหลัง', 'warning');
+    return;
+  }
+  const policy = (Array.isArray(attendanceGeofencePolicies) ? attendanceGeofencePolicies : []).find(item => item && item.project === project);
+  if (!policy) {
+    if (typeof showToast === 'function') showToast('กรุณากด "บันทึกพื้นที่โครงการนี้" ก่อนกระจายพิกัดย้อนหลัง', 'warning');
+    return;
+  }
+  if (typeof attendanceGeofenceDirty !== 'undefined' && attendanceGeofenceDirty) {
+    if (typeof showToast === 'function') showToast('พบการแก้ไขพื้นที่ที่ยังไม่บันทึก กรุณากด "บันทึกพื้นที่โครงการนี้" ก่อน', 'warning');
+    return;
+  }
+
+  const overwrite = Boolean(document.getElementById('geofence-backfill-overwrite')?.checked);
+  const isCorridor = policy.shape_type === 'corridor';
+  const shapeHint = isCorridor
+    ? '\nหมายเหตุ: โครงการนี้เป็นแนวเส้นทาง (Corridor) ระบบจะใช้จุดกึ่งกลางแนวเส้นทางเป็นพิกัดอ้างอิง'
+    : '';
+  const modeText = overwrite
+    ? 'อัปเดตทับพิกัดเดิม (ไม่ทับพิกัดจริงจาก Web / มือถือ / raw GPS)'
+    : 'เติมเฉพาะรายการเก่าที่ยังไม่มีพิกัด';
+  const confirmed = confirm(`ยืนยันกระจายพิกัดพื้นที่โครงการ "${project}"\nรูปแบบ: ${modeText}${shapeHint}`);
+  if (!confirmed) return;
+
+  const token = (typeof sessionToken !== 'undefined' && sessionToken)
+    ? sessionToken
+    : (sessionStorage.getItem('hrbtc_session_token') || '');
+  if (!currentEmployeeId || !token) {
+    if (typeof showToast === 'function') showToast('เซสชันผู้ดูแลหมดอายุ กรุณาเข้าสู่ระบบใหม่', 'error');
+    return;
+  }
+
+  const btn = document.getElementById('geofence-backfill-btn');
+  const statusEl = document.getElementById('geofence-policy-status');
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = 'กำลังกระจายพิกัดพื้นที่ลงเวลาย้อนหลังลง time_records…';
+  try {
+    const response = await fetchWithTimeout(SERVER_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'backfillGeofenceGps',
+        adminId: currentEmployeeId,
+        sessionToken: token,
+        project,
+        overwrite
+      })
+    });
+    if (!response || response.status !== 'success') {
+      throw new Error((response && response.message) || 'กระจายพิกัดย้อนหลังไม่สำเร็จ');
+    }
+    const result = response.data || {};
+    const updatedCount = Number(result.updatedRecords || 0);
+    const matchedCount = Number(result.matchedRows || 0);
+    const alreadyCount = Number(result.alreadyPopulated || 0);
+    const msg = `กระจายพิกัดสำเร็จ: อัปเดตเพิ่ม ${updatedCount.toLocaleString()} รายการ (พบทั้งหมด ${matchedCount.toLocaleString()} รายการ · มีพิกัดครบแล้ว ${alreadyCount.toLocaleString()} รายการ)`;
+    if (statusEl) statusEl.textContent = msg;
+    if (typeof showToast === 'function') showToast(msg, 'success');
+    if (typeof refreshAttendanceHub === 'function') {
+      refreshAttendanceHub({ silent: true });
+    }
+  } catch (err) {
+    console.error('[GeofenceGPS] backfill error:', err);
+    if (statusEl) statusEl.textContent = 'กระจายพิกัดย้อนหลังไม่สำเร็จ: ' + (err.message || err);
+    if (typeof showToast === 'function') showToast('กระจายพิกัดย้อนหลังไม่สำเร็จ: ' + (err.message || err), 'error');
+  } finally {
+    if (btn) btn.disabled = !policy;
   }
 }
 </script>
