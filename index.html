@@ -6175,6 +6175,10 @@
                                 <i class="fa-solid fa-fingerprint text-emerald-600" aria-hidden="true"></i>
                                 <span>Log สแกนใบหน้า</span>
                             </button>
+                            <button type="button" role="tab" data-hub-mode="geofence-zones" onclick="setAttendanceHubMode('geofence-zones')" class="att-hub-mode-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">
+                                <i class="fa-solid fa-map-location-dot text-cyan-600" aria-hidden="true"></i>
+                                <span>พื้นที่ลงเวลา</span>
+                            </button>
                         </div>
                     </div>
 
@@ -6286,6 +6290,198 @@
                                 <div id="att-hub-all-map" class="w-full h-[380px] lg:h-[460px] z-0" aria-label="แผนที่ตำแหน่งลงเวลาจริง"></div>
                             </div>
                         </div>
+                    </div>
+
+                    <!-- Mode 5: Master–Detail พื้นที่ลงเวลา (Geofence Zones) -->
+                    <div id="att-hub-geofence-panel" class="hidden space-y-4">
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                            <!-- Left Panel: Project / Site List -->
+                            <section class="lg:col-span-4 xl:col-span-3 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col lg:max-h-[calc(100vh-12rem)] min-h-[340px]" aria-label="รายชื่อโครงการสำหรับตั้งค่าพื้นที่ลงเวลา">
+                                <div class="p-3.5 border-b border-slate-100 space-y-2.5 shrink-0">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <h3 class="font-bold text-slate-900 text-sm">โครงการ / ไซต์งาน</h3>
+                                        <span id="geofence-project-total-text" class="text-xs text-slate-500 font-medium">ทั้งหมด 0 แห่ง</span>
+                                    </div>
+                                    <div class="relative">
+                                        <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none" aria-hidden="true"></i>
+                                        <input id="geofence-project-search" type="text" placeholder="ค้นหาชื่อโครงการหรือไซต์..." aria-label="ค้นหาโครงการพื้นที่ลงเวลา"
+                                            oninput="handleGeofenceProjectSearch(this.value)"
+                                            class="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:bg-white transition" />
+                                    </div>
+                                    <div class="flex gap-1 bg-slate-100 p-1 rounded-xl text-[11px] font-semibold">
+                                        <button type="button" data-geo-filter="all" onclick="setGeofenceProjectFilter('all')" class="geo-filter-btn flex-1 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition">ทั้งหมด</button>
+                                        <button type="button" data-geo-filter="active" onclick="setGeofenceProjectFilter('active')" class="geo-filter-btn flex-1 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">เปิดใช้</button>
+                                        <button type="button" data-geo-filter="unset" onclick="setGeofenceProjectFilter('unset')" class="geo-filter-btn flex-1 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">ยังไม่เปิด</button>
+                                    </div>
+                                </div>
+                                <div id="geofence-project-list" class="divide-y divide-slate-100 overflow-y-auto flex-1">
+                                    <div class="p-8 text-center text-xs text-slate-400">กำลังโหลดโครงการ…</div>
+                                </div>
+                            </section>
+
+                            <!-- Right Panel: Geofence Editor -->
+                            <section class="lg:col-span-8 xl:col-span-9 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden min-w-0" aria-labelledby="geofence-map-heading">
+                                <!-- Editor Header -->
+                                <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/60">
+                                    <div class="flex items-center gap-3 min-w-0">
+                                        <div class="w-11 h-11 rounded-2xl bg-cyan-100 text-cyan-700 font-bold text-lg flex items-center justify-center shrink-0">
+                                            <i class="fa-solid fa-map-location-dot" aria-hidden="true"></i>
+                                        </div>
+                                        <div class="min-w-0">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <h3 id="geofence-selected-project-title" class="text-base font-bold text-slate-900">เลือกโครงการทางด้านซ้าย</h3>
+                                                <span id="geofence-selected-status-badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">ยังไม่ตั้งค่า</span>
+                                            </div>
+                                            <p class="text-xs text-slate-500 mt-0.5">ตั้งค่าขอบเขต Point / Corridor ตามโครงการที่เลือกตอนลงเวลา</p>
+                                        </div>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                        <div class="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 text-xs">
+                                            <i class="fa-regular fa-circle-check text-emerald-600" aria-hidden="true"></i>
+                                            <span class="text-slate-600">เปิดใช้อยู่</span>
+                                            <span id="geofence-active-count" class="font-bold text-cyan-700">0</span>
+                                            <span id="geofence-total-count-inline" class="text-slate-500">/ 0</span>
+                                        </div>
+                                        <button type="button" onclick="loadAttendanceGeofenceSettings(true)" class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                            <i class="fa-solid fa-rotate" aria-hidden="true"></i> โหลดใหม่
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <!-- Hint Bar -->
+                                <div class="px-4 sm:px-5 py-2.5 bg-cyan-50/70 border-b border-cyan-100 flex flex-wrap items-center justify-between gap-2 text-xs text-cyan-900">
+                                    <div class="flex items-center gap-2">
+                                        <i class="fa-solid fa-circle-info text-cyan-600" aria-hidden="true"></i>
+                                        <span><strong>Point</strong> ใช้จุดกลางและรัศมี · <strong>Corridor</strong> ใช้แนวเส้นทางและความกว้าง (พนักงานนอกพื้นที่หรือ GPS ไม่พร้อมจะส่งคำขอให้ผู้ดูแลตรวจ)</span>
+                                    </div>
+                                </div>
+
+                                <div class="p-4 sm:p-5 space-y-4">
+                                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                                        <div class="space-y-1">
+                                            <label for="geofence-project-select" class="text-[11px] font-bold text-slate-700">โครงการ/ไซต์</label>
+                                            <select id="geofence-project-select" class="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                                <option value="">กำลังโหลดโครงการ…</option>
+                                            </select>
+                                        </div>
+                                        <div class="space-y-1">
+                                            <label for="geofence-shape-type" class="text-[11px] font-bold text-slate-700">รูปแบบพื้นที่</label>
+                                            <select id="geofence-shape-type" class="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                                <option value="point">แบบจุด (Point Geofence)</option>
+                                                <option value="corridor">แบบแนวเส้นทาง (Corridor Geofence)</option>
+                                            </select>
+                                        </div>
+                                        <div class="flex items-center min-h-10">
+                                            <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                                                <input id="geofence-policy-active" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-cyan-700 focus:ring-cyan-600">
+                                                เปิดตรวจพื้นที่สำหรับโครงการนี้
+                                            </label>
+                                        </div>
+                                    </div>
+
+                                    <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                                        <div class="xl:col-span-8 space-y-2.5">
+                                            <div class="flex items-center justify-between gap-2">
+                                                <h4 id="geofence-map-heading" class="text-xs font-bold text-slate-800">กำหนดขอบเขตบนแผนที่</h4>
+                                                <span class="text-[10px] text-slate-500">แผนที่ใช้ฟรีจาก OpenStreetMap</span>
+                                            </div>
+                                            <div id="geofence-map" class="h-[320px] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100 sm:h-[400px]" role="application" aria-label="แผนที่กำหนดพื้นที่ลงเวลา"></div>
+                                            <p class="text-[10px] leading-4 text-slate-500">Point: แตะแผนที่เพื่อวางจุดกลาง · Corridor: แตะแผนที่เพื่อเพิ่มจุดแนวเส้นทางอย่างน้อย 2 จุด</p>
+                                            <div class="flex flex-wrap gap-2">
+                                                <button type="button" id="geofence-use-current-location" onclick="useCurrentLocationForAttendanceGeofence()" class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-cyan-200 bg-cyan-50 px-3 text-xs font-bold text-cyan-800 hover:bg-cyan-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                                    <i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i><span id="geofence-location-button-label">ใช้ตำแหน่ง GPS ปัจจุบัน</span>
+                                                </button>
+                                                <a id="geofence-open-osm" href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                                    <i class="fa-solid fa-map" aria-hidden="true"></i> เปิดใน OpenStreetMap
+                                                </a>
+                                                <button type="button" onclick="undoAttendanceGeofencePoint()" class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                                    <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> ย้อนจุดล่าสุด
+                                                </button>
+                                                <button type="button" onclick="clearAttendanceGeofenceShape()" class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-600">
+                                                    <i class="fa-solid fa-eraser" aria-hidden="true"></i> ล้างขอบเขต
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div class="xl:col-span-4 space-y-3 rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
+                                            <h4 id="geofence-policy-heading" class="text-xs font-bold text-slate-800">ขนาดพื้นที่ &amp; ความแม่นยำ GPS</h4>
+                                            <div id="geofence-radius-wrap" class="space-y-2">
+                                                <div class="flex items-center justify-between gap-2">
+                                                    <label for="geofence-radius-m" class="text-[11px] font-semibold text-slate-700">รัศมีจากจุดกลาง (เมตร)</label>
+                                                    <output id="geofence-radius-value" for="geofence-radius-m geofence-radius-slider" class="text-xs font-bold tabular-nums text-cyan-800">100 ม.</output>
+                                                </div>
+                                                <input id="geofence-radius-m" type="number" min="10" max="5000" step="1" value="100" class="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                                <input id="geofence-radius-slider" type="range" min="10" max="5000" step="1" value="100" aria-label="ปรับรัศมีพื้นที่ลงเวลา ตั้งแต่ 10 ถึง 5,000 เมตร" class="min-h-9 w-full cursor-pointer accent-cyan-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                                <div class="flex justify-between text-[10px] text-slate-500"><span>10 ม.</span><span>5,000 ม.</span></div>
+                                            </div>
+                                            <div id="geofence-width-wrap" class="hidden space-y-1">
+                                                <label for="geofence-width-m" class="text-[11px] font-semibold text-slate-700">ความกว้างรอบแนวเส้นทาง (เมตร)</label>
+                                                <input id="geofence-width-m" type="number" min="10" max="5000" step="1" value="100" class="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                            </div>
+                                            <div class="space-y-1">
+                                                <label for="geofence-accuracy-m" class="text-[11px] font-semibold text-slate-700">GPS คลาดเคลื่อนได้ไม่เกิน (เมตร)</label>
+                                                <input id="geofence-accuracy-m" type="number" min="1" max="500" step="1" value="100" class="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                                <p class="text-[10px] leading-4 text-slate-500">ค่าเริ่มต้น 100 เมตร; GPS ไม่แม่นพอจะส่งคำขอให้ตรวจ</p>
+                                            </div>
+                                            <div class="pt-2 border-t border-slate-200 space-y-2" aria-label="กำหนดพิกัดด้วยตัวเลข">
+                                                <div class="space-y-1">
+                                                    <label for="geofence-coordinate-lat" class="text-[11px] font-semibold text-slate-700">ละติจูด (Latitude)</label>
+                                                    <input id="geofence-coordinate-lat" type="number" min="-90" max="90" step="any" inputmode="decimal" aria-describedby="geofence-coordinate-hint" class="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                                </div>
+                                                <div class="space-y-1">
+                                                    <label for="geofence-coordinate-lng" class="text-[11px] font-semibold text-slate-700">ลองจิจูด (Longitude)</label>
+                                                    <input id="geofence-coordinate-lng" type="number" min="-180" max="180" step="any" inputmode="decimal" aria-describedby="geofence-coordinate-hint" class="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                                </div>
+                                                <button type="button" onclick="applyAttendanceGeofenceCoordinates_()" class="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-cyan-200 bg-cyan-50 px-3 text-xs font-bold text-cyan-800 hover:bg-cyan-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                                    <i class="fa-solid fa-location-dot" aria-hidden="true"></i> ใช้พิกัดนี้
+                                                </button>
+                                                <p id="geofence-coordinate-hint" class="text-[10px] leading-4 text-slate-500">เช่น 13.756331, 100.501762 (Point ย้ายหมุด / Corridor เพิ่มจุด)</p>
+                                            </div>
+                                            <p id="geofence-location-status" class="min-h-4 text-[10px] text-slate-500" role="status" aria-live="polite">ใช้ GPS คลิกแผนที่ หรือกรอกพิกัดเพื่อกำหนดตำแหน่ง</p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Action Footer -->
+                                <div class="px-4 sm:px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <p id="geofence-policy-status" class="min-h-5 text-xs text-slate-500" role="status" aria-live="polite">พิกัด GPS เป็นหลักฐานประกอบ ไม่ใช่การป้องกันการปลอมตำแหน่งแบบสมบูรณ์</p>
+                                    <div class="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                                        <button type="button" onclick="resetCurrentGeofenceEditor()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 transition">คืนค่าเดิม</button>
+                                        <button type="button" id="geofence-save-button" onclick="saveAttendanceGeofencePolicy()" class="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-deep to-brand-teal px-5 text-xs font-bold text-white shadow-sm hover:brightness-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
+                                            <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> บันทึกพื้นที่โครงการนี้
+                                        </button>
+                                    </div>
+                                </div>
+                            </section>
+                        </div>
+
+                        <!-- Saved Policies Summary Table -->
+                        <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="geofence-policy-list-heading">
+                            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+                                <div>
+                                    <h3 id="geofence-policy-list-heading" class="text-xs font-bold text-slate-800">รายการพื้นที่โครงการที่บันทึกไว้</h3>
+                                    <p class="mt-0.5 text-[10px] text-slate-500">ตรวจดูจุดหรือแนวเส้นทางที่ตั้งค่าไว้ และกดแก้ไขเพื่อโหลดกลับเข้าแบบฟอร์มด้านบน</p>
+                                </div>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full min-w-[900px] text-left text-xs">
+                                    <thead class="bg-slate-50 text-[10px] text-slate-500">
+                                        <tr>
+                                            <th class="px-3 py-2.5">โครงการ / ไซต์</th>
+                                            <th class="px-3 py-2.5">รูปแบบพื้นที่</th>
+                                            <th class="px-3 py-2.5">พิกัดจุด / แนวเส้นทาง</th>
+                                            <th class="px-3 py-2.5">รัศมี / ความกว้าง</th>
+                                            <th class="px-3 py-2.5">GPS สูงสุด</th>
+                                            <th class="px-3 py-2.5">สถานะ</th>
+                                            <th class="px-3 py-2.5">จัดการ</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="geofence-policies-body">
+                                        <tr><td colspan="7" class="px-3 py-8 text-center text-slate-400">กำลังโหลดพื้นที่โครงการ…</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
                     </div>
                 </section>
 
@@ -9819,9 +10015,6 @@
                                     <button onclick="switchSettingsTab('database')" data-tab="database" class="settings-tab-btn active">
                                         <i class="fa-solid fa-satellite-dish text-[10px]"></i> ข้อมูลระบบ & การเชื่อมต่อ
                                     </button>
-                                    <button onclick="switchSettingsTab('geofence')" data-tab="geofence" class="settings-tab-btn">
-                                        <i class="fa-solid fa-map-location-dot text-[10px]"></i> พื้นที่ลงเวลา
-                                    </button>
                                     <button onclick="switchSettingsTab('company')" data-tab="company" class="settings-tab-btn">
                                         <i class="fa-solid fa-building text-[10px]"></i> ข้อมูลบริษัท
                                     </button>
@@ -9896,141 +10089,6 @@
                             </div>
 
                             <div class="settings-editor-panels">
-
-                    <!-- TAB: พื้นที่ลงเวลา -->
-                    <div class="settings-tab-content hidden" data-tab="geofence">
-                        <div class="space-y-4">
-                            <div class="rounded-2xl border border-cyan-200 bg-cyan-50/60 p-4">
-                                <div class="flex items-start gap-3">
-                                    <i class="fa-solid fa-circle-info mt-0.5 text-cyan-700" aria-hidden="true"></i>
-                                    <div class="space-y-1">
-                                        <p class="text-xs font-bold text-slate-800">ตั้งค่าพื้นที่ตามโครงการที่เลือกตอนลงเวลา</p>
-                                        <p class="text-[11px] leading-5 text-slate-600">Point ใช้จุดกลางและรัศมี · Corridor ใช้แนวเส้นทางและความกว้าง พนักงานที่อยู่นอกพื้นที่หรือ GPS ไม่พร้อมจะส่งคำขอให้ผู้ดูแลตรวจสอบ โดยยังไม่บันทึกเป็นเวลาเข้างาน/ออกงาน</p>
-                                        <p class="text-[10px] leading-4 text-slate-500">แผนที่ใช้ฟรีจาก OpenStreetMap ตามนโยบายการใช้งาน; ไม่มีบริการค้นหาที่อยู่หรือนำทาง และแผนที่อาจไม่พร้อมใช้งานชั่วคราว</p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)] gap-4 items-start">
-                                <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3" aria-labelledby="geofence-map-heading">
-                                    <div class="flex flex-wrap items-end gap-3">
-                                        <div class="min-w-[220px] flex-1 space-y-1">
-                                            <label for="geofence-project-select" class="text-[11px] font-bold text-slate-700">โครงการ/ไซต์</label>
-                                            <select id="geofence-project-select" class="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
-                                                <option value="">กำลังโหลดโครงการ…</option>
-                                            </select>
-                                        </div>
-                                        <button type="button" onclick="loadAttendanceGeofenceSettings(true)" class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
-                                            <i class="fa-solid fa-rotate" aria-hidden="true"></i> โหลดใหม่
-                                        </button>
-                                    </div>
-                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                        <div class="space-y-1">
-                                            <label for="geofence-shape-type" class="text-[11px] font-bold text-slate-700">รูปแบบพื้นที่</label>
-                                            <select id="geofence-shape-type" class="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
-                                                <option value="point">แบบจุด (Point Geofence)</option>
-                                                <option value="corridor">แบบแนวเส้นทาง (Corridor Geofence)</option>
-                                            </select>
-                                        </div>
-                                        <div class="flex items-end">
-                                            <label class="inline-flex min-h-11 items-center gap-2 text-xs font-semibold text-slate-700">
-                                                <input id="geofence-policy-active" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-cyan-700 focus:ring-cyan-600">
-                                                เปิดตรวจพื้นที่สำหรับโครงการนี้
-                                            </label>
-                                        </div>
-                                    </div>
-                                    <h3 id="geofence-map-heading" class="text-xs font-bold text-slate-800">กำหนดขอบเขตบนแผนที่</h3>
-                                    <div id="geofence-map" class="h-[340px] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100 sm:h-[440px]" role="application" aria-label="แผนที่กำหนดพื้นที่ลงเวลา"></div>
-                                    <p class="text-[10px] leading-4 text-slate-500">Point: แตะแผนที่เพื่อวางจุดกลาง · Corridor: แตะแผนที่เพื่อเพิ่มจุดแนวเส้นทางอย่างน้อย 2 จุด</p>
-                                    <div class="flex flex-wrap gap-2">
-                                        <button type="button" id="geofence-use-current-location" onclick="useCurrentLocationForAttendanceGeofence()" class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-cyan-200 bg-cyan-50 px-3 text-xs font-bold text-cyan-800 hover:bg-cyan-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
-                                            <i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i><span id="geofence-location-button-label">ใช้ตำแหน่ง GPS ปัจจุบัน</span>
-                                        </button>
-                                        <a id="geofence-open-osm" href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
-                                            <i class="fa-solid fa-map" aria-hidden="true"></i> เปิดตำแหน่งนี้ใน OpenStreetMap
-                                        </a>
-                                        <button type="button" onclick="undoAttendanceGeofencePoint()" class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
-                                            <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> ย้อนจุดล่าสุด
-                                        </button>
-                                        <button type="button" onclick="clearAttendanceGeofenceShape()" class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-600">
-                                            <i class="fa-solid fa-eraser" aria-hidden="true"></i> ล้างขอบเขต
-                                        </button>
-                                    </div>
-                                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end" aria-label="กำหนดพิกัดด้วยตัวเลข">
-                                        <div class="space-y-1">
-                                            <label for="geofence-coordinate-lat" class="text-[11px] font-semibold text-slate-700">ละติจูด (Latitude)</label>
-                                            <input id="geofence-coordinate-lat" type="number" min="-90" max="90" step="any" inputmode="decimal" aria-describedby="geofence-coordinate-hint" class="min-h-11 w-full rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
-                                        </div>
-                                        <div class="space-y-1">
-                                            <label for="geofence-coordinate-lng" class="text-[11px] font-semibold text-slate-700">ลองจิจูด (Longitude)</label>
-                                            <input id="geofence-coordinate-lng" type="number" min="-180" max="180" step="any" inputmode="decimal" aria-describedby="geofence-coordinate-hint" class="min-h-11 w-full rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
-                                        </div>
-                                        <button type="button" onclick="applyAttendanceGeofenceCoordinates_()" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-cyan-200 bg-cyan-50 px-3 text-xs font-bold text-cyan-800 hover:bg-cyan-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
-                                            <i class="fa-solid fa-location-dot" aria-hidden="true"></i> ใช้พิกัดนี้
-                                        </button>
-                                    </div>
-                                    <p id="geofence-coordinate-hint" class="text-[10px] leading-4 text-slate-500">กรอกพิกัดองศาทศนิยม เช่น 13.756331, 100.501762; Point จะย้ายหมุด ส่วน Corridor จะเพิ่มจุดต่อท้าย</p>
-                                    <p id="geofence-location-status" class="min-h-5 text-[10px] text-slate-500" role="status" aria-live="polite">ใช้ GPS เมื่อกดปุ่ม คลิกแผนที่ หรือกรอกละติจูด/ลองจิจูดเพื่อกำหนดตำแหน่ง</p>
-                                </section>
-
-                                <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3" aria-labelledby="geofence-policy-heading">
-                                    <h3 id="geofence-policy-heading" class="text-xs font-bold text-slate-800">ขนาดพื้นที่และความแม่นยำ GPS</h3>
-                                    <div id="geofence-radius-wrap" class="space-y-2">
-                                        <div class="flex items-center justify-between gap-2">
-                                            <label for="geofence-radius-m" class="text-[11px] font-semibold text-slate-700">รัศมีจากจุดกลาง (เมตร)</label>
-                                            <output id="geofence-radius-value" for="geofence-radius-m geofence-radius-slider" class="text-xs font-bold tabular-nums text-cyan-800">100 ม.</output>
-                                        </div>
-                                        <input id="geofence-radius-m" type="number" min="10" max="5000" step="1" value="100" class="min-h-11 w-full rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
-                                        <input id="geofence-radius-slider" type="range" min="10" max="5000" step="1" value="100" aria-label="ปรับรัศมีพื้นที่ลงเวลา ตั้งแต่ 10 ถึง 5,000 เมตร" class="min-h-11 w-full cursor-pointer accent-cyan-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
-                                        <div class="flex justify-between text-[10px] text-slate-500"><span>10 ม.</span><span>5,000 ม.</span></div>
-                                    </div>
-                                    <div id="geofence-width-wrap" class="hidden space-y-1">
-                                        <label for="geofence-width-m" class="text-[11px] font-semibold text-slate-700">ความกว้างพื้นที่รอบแนวเส้นทาง (เมตร)</label>
-                                        <input id="geofence-width-m" type="number" min="10" max="5000" step="1" value="100" class="min-h-11 w-full rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
-                                    </div>
-                                    <div class="space-y-1">
-                                        <label for="geofence-accuracy-m" class="text-[11px] font-semibold text-slate-700">GPS คลาดเคลื่อนได้ไม่เกิน (เมตร)</label>
-                                        <input id="geofence-accuracy-m" type="number" min="1" max="500" step="1" value="100" class="min-h-11 w-full rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
-                                        <p class="text-[10px] leading-4 text-slate-500">ค่าเริ่มต้น 100 เมตร; GPS ที่ไม่แม่นพอจะส่งคำขอให้ตรวจสอบแทนการบันทึกเวลาโดยอัตโนมัติ</p>
-                                    </div>
-                                    <div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
-                                        ยังไม่ได้เปิดใช้กฎของโครงการที่ยังไม่มีขอบเขตที่บันทึกและเปิดใช้งาน พิกัด GPS เป็นหลักฐานประกอบ ไม่ใช่การป้องกันการปลอมตำแหน่งแบบสมบูรณ์
-                                    </div>
-                                    <button type="button" id="geofence-save-button" onclick="saveAttendanceGeofencePolicy()" class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-deep to-brand-teal px-4 text-xs font-bold text-white shadow-md hover:brightness-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600">
-                                        <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> บันทึกพื้นที่โครงการนี้
-                                    </button>
-                                    <p id="geofence-policy-status" class="min-h-5 text-[11px] text-slate-500" role="status" aria-live="polite"></p>
-                                </section>
-                            </div>
-
-                            <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="geofence-policy-list-heading">
-                                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
-                                    <div>
-                                        <h3 id="geofence-policy-list-heading" class="text-xs font-bold text-slate-800">รายการพื้นที่โครงการที่บันทึกไว้</h3>
-                                        <p class="mt-1 text-[10px] text-slate-500">ตรวจดูจุดหรือแนวเส้นทางที่ตั้งค่าไว้ และกดแก้ไขเพื่อโหลดกลับเข้าแบบฟอร์ม</p>
-                                    </div>
-                                </div>
-                                <div class="overflow-x-auto">
-                                    <table class="w-full min-w-[900px] text-left text-xs">
-                                        <thead class="bg-slate-50 text-[10px] text-slate-500">
-                                            <tr>
-                                                <th class="px-3 py-2.5">โครงการ / ไซต์</th>
-                                                <th class="px-3 py-2.5">รูปแบบพื้นที่</th>
-                                                <th class="px-3 py-2.5">พิกัดจุด / แนวเส้นทาง</th>
-                                                <th class="px-3 py-2.5">รัศมี / ความกว้าง</th>
-                                                <th class="px-3 py-2.5">GPS สูงสุด</th>
-                                                <th class="px-3 py-2.5">สถานะ</th>
-                                                <th class="px-3 py-2.5">จัดการ</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody id="geofence-policies-body">
-                                            <tr><td colspan="7" class="px-3 py-8 text-center text-slate-400">กำลังโหลดพื้นที่โครงการ…</td></tr>
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </section>
-                        </div>
-                    </div>
 
                     <!-- ═══ TAB: ฐานข้อมูล ═══ -->
                     <div class="settings-tab-content" data-tab="database">
@@ -36669,6 +36727,7 @@ ${slip.textSample}
                 updateAttendanceGeofenceShapeControls_();
                 renderAttendanceGeofenceShape_();
                 zoomToAttendanceGeofenceShape_();
+                if (typeof syncAttendanceGeofenceMasterUI_ === 'function') syncAttendanceGeofenceMasterUI_(project);
             }
 
             function renderAttendanceGeofencePolicyList_() {
@@ -36762,6 +36821,7 @@ ${slip.textSample}
                         const projectSelect = document.getElementById('geofence-project-select');
                         const previousProject = projectSelect.value;
                         const projects = Array.isArray(response.data.projects) ? response.data.projects : [];
+                        attendanceGeofenceProjects = projects;
                         attendanceGeofencePolicies = Array.isArray(response.data.policies) ? response.data.policies : [];
                         renderAttendanceGeofencePolicyList_();
                         projectSelect.innerHTML = projects.length
@@ -36773,6 +36833,7 @@ ${slip.textSample}
                             projectSelect.addEventListener('change', () => renderAttendanceGeofencePolicy_(projectSelect.value));
                             projectSelect.dataset.geofenceBound = 'true';
                         }
+                        if (typeof renderAttendanceGeofenceMasterList_ === 'function') renderAttendanceGeofenceMasterList_();
                         await initAttendanceGeofenceMap_();
                         if (projects.length) renderAttendanceGeofencePolicy_(projectSelect.value);
                         else if (status) status.textContent = 'ยังไม่มีโครงการในระบบ จึงยังตั้งค่าพื้นที่ไม่ได้';
@@ -36995,10 +37056,16 @@ ${slip.textSample}
                 const genericChangeNote = document.getElementById('settings-change-note');
                 if (genericSaveButton) genericSaveButton.classList.toggle('hidden', tabName === 'geofence');
                 if (genericChangeNote) genericChangeNote.classList.toggle('hidden', tabName === 'geofence');
-                // 📋 แท็บกำหนดเอง: โหลดรายการ settings ทั้งหมด (schema + custom) อัตโนมัติ
-                if (tabName === 'custom') loadSettingsMeta();
-                if (tabName === 'geofence') loadAttendanceGeofenceSettings(false);
-                if (tabName === 'database' && typeof testLineToken === 'function') {
+                    if (tabName === 'geofence') {
+                        if (typeof switchAdminTab === 'function') {
+                            switchAdminTab('attendance-hub');
+                            if (typeof setAttendanceHubMode === 'function') setAttendanceHubMode('geofence-zones');
+                        }
+                        return;
+                    }
+                    // 📋 แท็บกำหนดเอง: โหลดรายการ settings ทั้งหมด (schema + custom) อัตโนมัติ
+                    if (tabName === 'custom') loadSettingsMeta();
+                    if (tabName === 'database' && typeof testLineToken === 'function') {
                     testLineToken(true);
                 }
             }
@@ -51387,11 +51454,15 @@ function syncAttendanceHubSidebarBadge() {
 }
 
 function syncAttendanceHubModePermissions_() {
+  const canGeoZone = typeof hasAdminMenuPermission === 'function'
+    ? (hasAdminMenuPermission('geofence-exceptions') || hasAdminMenuPermission('settings'))
+    : true;
   const modePermMap = {
     'master': true,
     'map': typeof hasAdminMenuPermission === 'function' ? hasAdminMenuPermission('attendance-list') : true,
     'queue-geofence': typeof hasAdminMenuPermission === 'function' ? hasAdminMenuPermission('geofence-exceptions') : true,
-    'queue-facelogs': typeof hasAdminMenuPermission === 'function' ? hasAdminMenuPermission('face-logs') : true
+    'queue-facelogs': typeof hasAdminMenuPermission === 'function' ? hasAdminMenuPermission('face-logs') : true,
+    'geofence-zones': canGeoZone
   };
   document.querySelectorAll('.att-hub-mode-btn').forEach(btn => {
     const mode = btn.dataset.hubMode;
@@ -51404,15 +51475,19 @@ function syncAttendanceHubModePermissions_() {
 
 function setAttendanceHubMode(mode) {
   syncAttendanceHubModePermissions_();
-  const allowedModes = ['master', 'map', 'queue-geofence', 'queue-facelogs'];
-  const permKey = {
-    'map': 'attendance-list',
-    'queue-geofence': 'geofence-exceptions',
-    'queue-facelogs': 'face-logs'
+  const canGeoZone = typeof hasAdminMenuPermission === 'function'
+    ? (hasAdminMenuPermission('geofence-exceptions') || hasAdminMenuPermission('settings'))
+    : true;
+  const allowedModes = ['master', 'map', 'queue-geofence', 'queue-facelogs', 'geofence-zones'];
+  const permCheck = {
+    'map': () => hasAdminMenuPermission('attendance-list'),
+    'queue-geofence': () => hasAdminMenuPermission('geofence-exceptions'),
+    'queue-facelogs': () => hasAdminMenuPermission('face-logs'),
+    'geofence-zones': () => canGeoZone
   }[mode];
-  if (!allowedModes.includes(mode) || (permKey && typeof hasAdminMenuPermission === 'function' && !hasAdminMenuPermission(permKey))) {
+  if (!allowedModes.includes(mode) || (permCheck && typeof hasAdminMenuPermission === 'function' && !permCheck())) {
     attHubMode = 'master';
-    if (permKey && typeof showToast === 'function') showToast('⚠️ คุณไม่มีสิทธิ์เข้าถึงมุมมองนี้', 'warning');
+    if (permCheck && typeof showToast === 'function') showToast('⚠️ คุณไม่มีสิทธิ์เข้าถึงมุมมองนี้', 'warning');
   } else {
     attHubMode = mode;
   }
@@ -51430,11 +51505,13 @@ function setAttendanceHubMode(mode) {
 
   const masterEl = document.getElementById('att-hub-master-detail');
   const mapEl = document.getElementById('att-hub-map-panel');
+  const geoZoneEl = document.getElementById('att-hub-geofence-panel');
   const geoSec = document.getElementById('admin-sec-geofence-exceptions');
   const faceSec = document.getElementById('admin-sec-face-logs');
 
   if (masterEl) masterEl.classList.toggle('hidden', attHubMode !== 'master');
   if (mapEl) mapEl.classList.toggle('hidden', attHubMode !== 'map');
+  if (geoZoneEl) geoZoneEl.classList.toggle('hidden', attHubMode !== 'geofence-zones');
   if (geoSec) geoSec.classList.toggle('hidden', attHubMode !== 'queue-geofence');
   if (faceSec) faceSec.classList.toggle('hidden', attHubMode !== 'queue-facelogs');
 
@@ -51447,6 +51524,16 @@ function setAttendanceHubMode(mode) {
     if (typeof loadAttendanceGeofenceExceptions === 'function') loadAttendanceGeofenceExceptions();
   } else if (attHubMode === 'queue-facelogs') {
     if (typeof loadAdminFaceLogs === 'function') loadAdminFaceLogs();
+  } else if (attHubMode === 'geofence-zones') {
+    if (typeof loadAttendanceGeofenceSettings === 'function') {
+      Promise.resolve(loadAttendanceGeofenceSettings(false)).finally(() => {
+        setTimeout(() => {
+          if (typeof attendanceGeofenceMap !== 'undefined' && attendanceGeofenceMap) {
+            try { attendanceGeofenceMap.invalidateSize(); } catch (e) {}
+          }
+        }, 120);
+      });
+    }
   }
 }
 
@@ -51903,8 +51990,8 @@ function renderAttendanceHubDetail() {
     if (hasAdminMenuPermission('face-enroll')) {
       links.push('<button type="button" onclick="switchAdminTab(\'face-enroll\')" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold transition">สถานะลงทะเบียนใบหน้า</button>');
     }
-    if (hasAdminMenuPermission('settings')) {
-      links.push('<button type="button" onclick="switchAdminTab(\'settings\'); if(typeof switchSettingsTab===\'function\') switchSettingsTab(\'geofence\');" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold transition">ตั้งค่า Geofence</button>');
+    if (hasAdminMenuPermission('geofence-exceptions') || hasAdminMenuPermission('settings')) {
+      links.push('<button type="button" onclick="setAttendanceHubMode(\'geofence-zones\')" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold transition">พื้นที่ลงเวลา (Geofence)</button>');
     }
     footerLinksEl.innerHTML = links.join('');
   }
@@ -52097,6 +52184,140 @@ function focusAttendanceHubMapMarker(lat, lng, empId) {
     return Math.abs(ll.lat - lat) < 1e-6 && Math.abs(ll.lng - lng) < 1e-6;
   });
   if (target) setTimeout(() => target.openPopup(), 350);
+}
+
+// ── Master–Detail พื้นที่ลงเวลา (Geofence Zones) ──
+let attendanceGeofenceProjects = [];
+let geofenceProjectFilter = 'all';
+let geofenceProjectSearch = '';
+
+function _getGeofenceAllProjects_() {
+  const set = new Set();
+  (Array.isArray(attendanceGeofenceProjects) ? attendanceGeofenceProjects : []).forEach(p => { if (p) set.add(String(p)); });
+  (Array.isArray(attendanceGeofencePolicies) ? attendanceGeofencePolicies : []).forEach(pol => { if (pol && pol.project) set.add(String(pol.project)); });
+  return Array.from(set).sort((a, b) => a.localeCompare(b, 'th'));
+}
+
+function handleGeofenceProjectSearch(val) {
+  geofenceProjectSearch = String(val || '');
+  renderAttendanceGeofenceMasterList_();
+}
+
+function setGeofenceProjectFilter(filter) {
+  geofenceProjectFilter = filter || 'all';
+  document.querySelectorAll('.geo-filter-btn').forEach(btn => {
+    const active = btn.dataset.geoFilter === geofenceProjectFilter;
+    btn.className = active
+      ? 'geo-filter-btn flex-1 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition'
+      : 'geo-filter-btn flex-1 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition';
+  });
+  renderAttendanceGeofenceMasterList_();
+}
+
+function selectGeofenceProject(project) {
+  const select = document.getElementById('geofence-project-select');
+  if (!select) return;
+  select.value = project;
+  if (typeof renderAttendanceGeofencePolicy_ === 'function') {
+    renderAttendanceGeofencePolicy_(project);
+  }
+  renderAttendanceGeofenceMasterList_();
+}
+
+function resetCurrentGeofenceEditor() {
+  const select = document.getElementById('geofence-project-select');
+  if (select && select.value && typeof renderAttendanceGeofencePolicy_ === 'function') {
+    renderAttendanceGeofencePolicy_(select.value);
+    if (typeof showToast === 'function') showToast('คืนค่าพื้นที่ตามที่บันทึกไว้ล่าสุดแล้ว', 'info');
+  }
+}
+
+function syncAttendanceGeofenceMasterUI_(project) {
+  const titleEl = document.getElementById('geofence-selected-project-title');
+  const badgeEl = document.getElementById('geofence-selected-status-badge');
+  const policy = (Array.isArray(attendanceGeofencePolicies) ? attendanceGeofencePolicies : []).find(item => item && item.project === project);
+  if (titleEl) titleEl.textContent = project || 'เลือกโครงการทางด้านซ้าย';
+  if (badgeEl) {
+    if (policy && policy.is_active === true) {
+      badgeEl.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800';
+      badgeEl.textContent = 'เปิดใช้งาน';
+    } else if (policy) {
+      badgeEl.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800';
+      badgeEl.textContent = 'บันทึกแล้ว (ปิดอยู่)';
+    } else {
+      badgeEl.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600';
+      badgeEl.textContent = 'ยังไม่ตั้งค่า';
+    }
+  }
+  renderAttendanceGeofenceMasterList_();
+}
+
+function renderAttendanceGeofenceMasterList_() {
+  const container = document.getElementById('geofence-project-list');
+  const totalEl = document.getElementById('geofence-project-total-text');
+  const activeCountEl = document.getElementById('geofence-active-count');
+  const inlineTotalEl = document.getElementById('geofence-total-count-inline');
+  if (!container) return;
+
+  const projects = _getGeofenceAllProjects_();
+  const policies = Array.isArray(attendanceGeofencePolicies) ? attendanceGeofencePolicies : [];
+  const policyMap = new Map();
+  policies.forEach(pol => { if (pol && pol.project) policyMap.set(String(pol.project), pol); });
+
+  const activeTotal = projects.filter(name => {
+    const p = policyMap.get(name);
+    return p && p.is_active === true;
+  }).length;
+
+  if (totalEl) totalEl.textContent = `ทั้งหมด ${projects.length} แห่ง`;
+  if (activeCountEl) activeCountEl.textContent = String(activeTotal);
+  if (inlineTotalEl) inlineTotalEl.textContent = `/ ${projects.length}`;
+
+  const q = geofenceProjectSearch.trim().toLowerCase();
+  const filtered = projects.filter(name => {
+    const pol = policyMap.get(name);
+    const isActive = Boolean(pol && pol.is_active === true);
+    const matchFilter = geofenceProjectFilter === 'all' ||
+      (geofenceProjectFilter === 'active' && isActive) ||
+      (geofenceProjectFilter === 'unset' && !isActive);
+    const matchSearch = !q || name.toLowerCase().includes(q);
+    return matchFilter && matchSearch;
+  });
+
+  if (!filtered.length) {
+    container.innerHTML = '<div class="p-8 text-center text-xs text-slate-400">ไม่พบโครงการที่ตรงเงื่อนไข</div>';
+    return;
+  }
+
+  const select = document.getElementById('geofence-project-select');
+  const selectedName = select ? select.value : '';
+
+  container.innerHTML = filtered.map(name => {
+    const pol = policyMap.get(name);
+    const isSelected = name === selectedName;
+    const isActive = Boolean(pol && pol.is_active === true);
+    const badgeHtml = isActive
+      ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 shrink-0">เปิดใช้</span>'
+      : (pol
+          ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 shrink-0">ปิดอยู่</span>'
+          : '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500 shrink-0">ยังไม่ตั้ง</span>');
+    const metaText = pol
+      ? `${pol.shape_type === 'corridor' ? 'Corridor' : 'Point'} · ${Math.round(Number(pol.shape_type === 'corridor' ? pol.corridor_width_m : pol.radius_m) || 0)} ม.`
+      : 'ยังไม่ได้กำหนดพิกัด';
+    const initial = name.charAt(0) || 'P';
+    return `
+      <button type="button" data-geo-project="${escapeHtml(name)}" onclick="selectGeofenceProject(this.dataset.geoProject)"
+        class="w-full text-left p-3.5 flex items-start gap-3 transition ${isSelected ? 'bg-cyan-50/80 border-l-4 border-l-cyan-600' : 'hover:bg-slate-50 border-l-4 border-l-transparent'}">
+        <div class="w-9 h-9 rounded-xl ${isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'} font-bold text-xs flex items-center justify-center shrink-0">${escapeHtml(initial)}</div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-start justify-between gap-2">
+            <p class="font-semibold text-xs text-slate-900 leading-snug">${escapeHtml(name)}</p>
+            ${badgeHtml}
+          </div>
+          <p class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(metaText)}</p>
+        </div>
+      </button>`;
+  }).join('');
 }
 </script>
     <!-- Image Modal สำหรับรายการลงเวลา (Section 2.55) -->
