@@ -6179,6 +6179,10 @@
                                 <i class="fa-solid fa-map-location-dot text-cyan-600" aria-hidden="true"></i>
                                 <span>พื้นที่ลงเวลา</span>
                             </button>
+                            <button type="button" role="tab" data-hub-mode="scanner-gps" onclick="setAttendanceHubMode('scanner-gps')" class="att-hub-mode-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">
+                                <i class="fa-solid fa-tower-broadcast text-sky-600" aria-hidden="true"></i>
+                                <span>พิกัดเครื่องสแกน</span>
+                            </button>
                         </div>
                     </div>
 
@@ -6482,6 +6486,128 @@
                                 </table>
                             </div>
                         </section>
+                    </div>
+
+                    <!-- Mode 6: Master–Detail พิกัดเครื่องสแกนนิ้ว (Scanner Device GPS) -->
+                    <div id="att-hub-scanner-gps-panel" class="hidden space-y-4">
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                            <!-- Left Panel: Connected Scanner Devices -->
+                            <section class="lg:col-span-4 xl:col-span-3 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col lg:max-h-[calc(100vh-12rem)] min-h-[340px]" aria-label="รายชื่อเครื่องสแกนนิ้วที่เชื่อมต่อ">
+                                <div class="p-3.5 border-b border-slate-100 space-y-2.5 shrink-0">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <h3 class="font-bold text-slate-900 text-sm">เครื่องสแกนที่เชื่อมต่อ</h3>
+                                        <span id="scanner-gps-total-text" class="text-xs text-slate-500 font-medium">ทั้งหมด 0 เครื่อง</span>
+                                    </div>
+                                    <div class="relative">
+                                        <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none" aria-hidden="true"></i>
+                                        <input id="scanner-gps-search" type="text" placeholder="ค้นหาชื่อ, รหัส, สาขา หรือ IP..." aria-label="ค้นหาเครื่องสแกนนิ้ว"
+                                            oninput="handleScannerGpsSearch(this.value)"
+                                            class="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-600 focus:bg-white transition" />
+                                    </div>
+                                    <div class="flex gap-1 bg-slate-100 p-1 rounded-xl text-[11px] font-semibold">
+                                        <button type="button" data-scgps-filter="all" onclick="setScannerGpsFilter('all')" class="scgps-filter-btn flex-1 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition">ทั้งหมด</button>
+                                        <button type="button" data-scgps-filter="set" onclick="setScannerGpsFilter('set')" class="scgps-filter-btn flex-1 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">ระบุแล้ว</button>
+                                        <button type="button" data-scgps-filter="unset" onclick="setScannerGpsFilter('unset')" class="scgps-filter-btn flex-1 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">ยังไม่ระบุ</button>
+                                    </div>
+                                </div>
+                                <div id="scanner-gps-device-list" class="divide-y divide-slate-100 overflow-y-auto flex-1">
+                                    <div class="p-8 text-center text-xs text-slate-400">กำลังโหลดเครื่องสแกน…</div>
+                                </div>
+                            </section>
+
+                            <!-- Right Panel: Scanner Location Editor -->
+                            <section class="lg:col-span-8 xl:col-span-9 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden min-w-0" aria-label="ตั้งค่าพิกัดจุดติดตั้งเครื่องสแกน">
+                                <div id="scanner-gps-empty" class="p-12 text-center text-slate-400">
+                                    <i class="fa-solid fa-fingerprint text-4xl mb-3" aria-hidden="true"></i>
+                                    <p class="font-medium text-slate-600">เลือกเครื่องสแกนทางด้านซ้าย</p>
+                                    <p class="text-xs mt-1">เพื่อระบุพิกัดจุดติดตั้ง โดยไม่ต้องตั้งค่าใน Agent หน้างาน</p>
+                                </div>
+
+                                <div id="scanner-gps-editor" class="hidden">
+                                    <!-- Header -->
+                                    <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/60">
+                                        <div class="flex items-center gap-3 min-w-0">
+                                            <div class="w-11 h-11 rounded-2xl bg-sky-100 text-sky-700 font-bold text-lg flex items-center justify-center shrink-0">
+                                                <i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i>
+                                            </div>
+                                            <div class="min-w-0">
+                                                <div class="flex flex-wrap items-center gap-2">
+                                                    <h3 id="scanner-gps-title" class="text-base font-bold text-slate-900">ชื่อเครื่องสแกน</h3>
+                                                    <span id="scanner-gps-status-badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">ยังไม่ระบุพิกัด</span>
+                                                </div>
+                                                <p id="scanner-gps-meta" class="text-xs text-slate-500 mt-0.5">-</p>
+                                            </div>
+                                        </div>
+                                        <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                            <div class="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 text-xs">
+                                                <i class="fa-solid fa-location-dot text-sky-600" aria-hidden="true"></i>
+                                                <span class="text-slate-600">ระบุพิกัดแล้ว</span>
+                                                <span id="scanner-gps-set-count" class="font-bold text-sky-700">0</span>
+                                                <span id="scanner-gps-total-inline" class="text-slate-500">/ 0</span>
+                                            </div>
+                                            <button type="button" onclick="loadAttendanceHubScannerDevices(true)" class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600">
+                                                <i class="fa-solid fa-rotate" aria-hidden="true"></i> โหลดใหม่
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <!-- Hint Bar -->
+                                    <div class="px-4 sm:px-5 py-2.5 bg-sky-50/70 border-b border-sky-100 text-xs text-sky-900 flex items-center gap-2">
+                                        <i class="fa-solid fa-circle-info text-sky-600" aria-hidden="true"></i>
+                                        <span><strong>ไม่ต้องระบุพิกัดใน Agent:</strong> เมื่อบันทึกที่นี่ ระบบจะใช้พิกัดนี้บันทึกลงรายการลงเวลาของพนักงานที่สแกนจากเครื่องนี้ (และไม่ถูก Agent เขียนทับเมื่อซิงค์)</span>
+                                    </div>
+
+                                    <div class="p-4 sm:p-5 grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                                        <div class="xl:col-span-8 space-y-2.5">
+                                            <div class="flex items-center justify-between gap-2">
+                                                <h4 class="text-xs font-bold text-slate-800">คลิกบนแผนที่เพื่อปักหมุดจุดติดตั้งเครื่องสแกน</h4>
+                                                <span class="text-[10px] text-slate-500">แผนที่ฟรีจาก OpenStreetMap</span>
+                                            </div>
+                                            <div id="scanner-gps-map" class="h-[320px] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100 sm:h-[380px]" role="application" aria-label="แผนที่กำหนดพิกัดเครื่องสแกนนิ้ว"></div>
+                                            <div class="flex flex-wrap gap-2">
+                                                <button type="button" id="scanner-gps-use-current-btn" onclick="useCurrentLocationForScannerGps()" class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 text-xs font-bold text-sky-800 hover:bg-sky-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600">
+                                                    <i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i> ใช้ตำแหน่ง GPS ปัจจุบัน
+                                                </button>
+                                                <a id="scanner-gps-open-osm" href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600">
+                                                    <i class="fa-solid fa-map" aria-hidden="true"></i> เปิดใน OpenStreetMap
+                                                </a>
+                                                <button type="button" onclick="clearScannerGpsInputs()" class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-600">
+                                                    <i class="fa-solid fa-eraser" aria-hidden="true"></i> ล้างพิกัด
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div class="xl:col-span-4 space-y-3 rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
+                                            <h4 class="text-xs font-bold text-slate-800">พิกัดจุดติดตั้ง (องศาทศนิยม)</h4>
+                                            <div class="space-y-1">
+                                                <label for="scanner-gps-lat" class="text-[11px] font-semibold text-slate-700">ละติจูด (Latitude)</label>
+                                                <input id="scanner-gps-lat" type="number" min="-90" max="90" step="any" inputmode="decimal" placeholder="เช่น 14.998704" class="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600">
+                                            </div>
+                                            <div class="space-y-1">
+                                                <label for="scanner-gps-lng" class="text-[11px] font-semibold text-slate-700">ลองจิจูด (Longitude)</label>
+                                                <input id="scanner-gps-lng" type="number" min="-180" max="180" step="any" inputmode="decimal" placeholder="เช่น 103.099836" class="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600">
+                                            </div>
+                                            <button type="button" onclick="applyScannerGpsCoordinates_()" class="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 text-xs font-bold text-sky-800 hover:bg-sky-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600">
+                                                <i class="fa-solid fa-location-dot" aria-hidden="true"></i> ปักหมุดตามพิกัดที่กรอก
+                                            </button>
+                                            <p class="text-[10px] leading-4 text-slate-500">หากต้องการคัดลอกพิกัดเดิมของโครงการสามารถเปิดดูจาก Google Maps แล้ววางเลขลงในช่องได้ทันที</p>
+                                            <p id="scanner-gps-hint" class="min-h-4 text-[10px] text-slate-500" role="status" aria-live="polite"></p>
+                                        </div>
+                                    </div>
+
+                                    <!-- Footer -->
+                                    <div class="px-4 sm:px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                        <p id="scanner-gps-save-status" class="text-xs text-slate-500" role="status" aria-live="polite">พิกัดจะถูก Snapshot ลง time_records เมื่อประมวลผลเวลารอบใหม่ และใช้เป็นพิกัดสำรองสำหรับรายการเก่าทันที</p>
+                                        <div class="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                                            <button type="button" onclick="resetScannerGpsEditor()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 transition">คืนค่าเดิม</button>
+                                            <button type="button" id="scanner-gps-save-btn" onclick="saveScannerGpsConfig()" class="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-sky-600 hover:bg-sky-700 px-5 text-xs font-bold text-white shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600">
+                                                <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> บันทึกพิกัดเครื่องสแกน
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+                        </div>
                     </div>
                 </section>
 
@@ -51394,6 +51520,13 @@ let attHubSelectedEmpId = '';
 let attHubMapFilter = 'all';
 let attHubDateRecords = [];
 let attHubDateLeaves = [];
+let attHubRawDeviceByEmp = {};
+let attHubScannerDevices = [];
+let attHubScannerMap = null;
+let attHubScannerMarker = null;
+let attHubScannerSelectedId = '';
+let attHubScannerFilter = 'all';
+let attHubScannerSearch = '';
 let attHubHistoryCache = {};
 let attHubFaceCache = {};
 let attHubAllMap = null;
@@ -51457,12 +51590,16 @@ function syncAttendanceHubModePermissions_() {
   const canGeoZone = typeof hasAdminMenuPermission === 'function'
     ? (hasAdminMenuPermission('geofence-exceptions') || hasAdminMenuPermission('settings'))
     : true;
+  const canScannerGps = typeof hasAdminMenuPermission === 'function'
+    ? hasAdminMenuPermission('scan-devices')
+    : true;
   const modePermMap = {
     'master': true,
     'map': typeof hasAdminMenuPermission === 'function' ? hasAdminMenuPermission('attendance-list') : true,
     'queue-geofence': typeof hasAdminMenuPermission === 'function' ? hasAdminMenuPermission('geofence-exceptions') : true,
     'queue-facelogs': typeof hasAdminMenuPermission === 'function' ? hasAdminMenuPermission('face-logs') : true,
-    'geofence-zones': canGeoZone
+    'geofence-zones': canGeoZone,
+    'scanner-gps': canScannerGps
   };
   document.querySelectorAll('.att-hub-mode-btn').forEach(btn => {
     const mode = btn.dataset.hubMode;
@@ -51478,12 +51615,16 @@ function setAttendanceHubMode(mode) {
   const canGeoZone = typeof hasAdminMenuPermission === 'function'
     ? (hasAdminMenuPermission('geofence-exceptions') || hasAdminMenuPermission('settings'))
     : true;
-  const allowedModes = ['master', 'map', 'queue-geofence', 'queue-facelogs', 'geofence-zones'];
+  const canScannerGps = typeof hasAdminMenuPermission === 'function'
+    ? hasAdminMenuPermission('scan-devices')
+    : true;
+  const allowedModes = ['master', 'map', 'queue-geofence', 'queue-facelogs', 'geofence-zones', 'scanner-gps'];
   const permCheck = {
     'map': () => hasAdminMenuPermission('attendance-list'),
     'queue-geofence': () => hasAdminMenuPermission('geofence-exceptions'),
     'queue-facelogs': () => hasAdminMenuPermission('face-logs'),
-    'geofence-zones': () => canGeoZone
+    'geofence-zones': () => canGeoZone,
+    'scanner-gps': () => canScannerGps
   }[mode];
   if (!allowedModes.includes(mode) || (permCheck && typeof hasAdminMenuPermission === 'function' && !permCheck())) {
     attHubMode = 'master';
@@ -51506,12 +51647,14 @@ function setAttendanceHubMode(mode) {
   const masterEl = document.getElementById('att-hub-master-detail');
   const mapEl = document.getElementById('att-hub-map-panel');
   const geoZoneEl = document.getElementById('att-hub-geofence-panel');
+  const scannerGpsEl = document.getElementById('att-hub-scanner-gps-panel');
   const geoSec = document.getElementById('admin-sec-geofence-exceptions');
   const faceSec = document.getElementById('admin-sec-face-logs');
 
   if (masterEl) masterEl.classList.toggle('hidden', attHubMode !== 'master');
   if (mapEl) mapEl.classList.toggle('hidden', attHubMode !== 'map');
   if (geoZoneEl) geoZoneEl.classList.toggle('hidden', attHubMode !== 'geofence-zones');
+  if (scannerGpsEl) scannerGpsEl.classList.toggle('hidden', attHubMode !== 'scanner-gps');
   if (geoSec) geoSec.classList.toggle('hidden', attHubMode !== 'queue-geofence');
   if (faceSec) faceSec.classList.toggle('hidden', attHubMode !== 'queue-facelogs');
 
@@ -51534,6 +51677,8 @@ function setAttendanceHubMode(mode) {
         }, 120);
       });
     }
+  } else if (attHubMode === 'scanner-gps') {
+    loadAttendanceHubScannerDevices(false);
   }
 }
 
@@ -51582,8 +51727,28 @@ async function refreshAttendanceHub(options = {}) {
             .in('status', ['อนุมัติแล้ว', 'รออนุมัติ', 'ฝ่ายบุคคลตรวจสอบ', 'ผู้บริหารอนุมัติ'])
             .limit(500)
         );
+        tasks.push(
+          supabaseClient
+            .from('agent_configs')
+            .select('device_id,device_name,branch_code,model,serial_no,ip_address,status,last_heartbeat,gps_latitude,gps_longitude')
+            .order('device_name', { ascending: true })
+            .limit(200)
+        );
+        tasks.push(
+          supabaseClient
+            .from('attendance_raw')
+            .select('emp_id,device_id,timestamp')
+            .gte('timestamp', dateKey + ' 00:00:00')
+            .lte('timestamp', dateKey + ' 23:59:59')
+            .limit(2000)
+        );
       } else {
-        tasks.push(Promise.resolve({ data: [], error: null }), Promise.resolve({ data: [], error: null }));
+        tasks.push(
+          Promise.resolve({ data: [], error: null }),
+          Promise.resolve({ data: [], error: null }),
+          Promise.resolve({ data: [], error: null }),
+          Promise.resolve({ data: [], error: null })
+        );
       }
 
       if (hasAdminMenuPermission('geofence-exceptions') && typeof loadAttendanceGeofenceExceptions === 'function') {
@@ -51593,8 +51758,23 @@ async function refreshAttendanceHub(options = {}) {
       const results = await Promise.all(tasks);
       const recRes = results[0];
       const leaveRes = results[1];
+      const devRes = results[2];
+      const rawRes = results[3];
       attHubDateRecords = (recRes && !recRes.error && Array.isArray(recRes.data)) ? recRes.data : [];
       attHubDateLeaves = (leaveRes && !leaveRes.error && Array.isArray(leaveRes.data)) ? leaveRes.data : [];
+      if (devRes && !devRes.error && Array.isArray(devRes.data)) {
+        attHubScannerDevices = devRes.data;
+      }
+      const rawMap = {};
+      if (rawRes && !rawRes.error && Array.isArray(rawRes.data)) {
+        rawRes.data.forEach(row => {
+          const eid = String(row.emp_id || '').trim().toUpperCase();
+          const did = String(row.device_id || '').trim();
+          if (!eid || !did || did === 'WEB_ATTENDANCE' || did === 'WEB_FACE_ATTENDANCE' || did === 'TIME_CORRECTION') return;
+          if (!rawMap[eid]) rawMap[eid] = did;
+        });
+      }
+      attHubRawDeviceByEmp = rawMap;
 
       const syncEl = document.getElementById('att-hub-last-sync');
       if (syncEl) {
@@ -51894,9 +52074,13 @@ function renderAttendanceHubDetail() {
 
   if (attHubSubView === 'overview') {
     const r = item.rec;
-    const lat = r && (r.gps_lat != null ? parseFloat(r.gps_lat) : (r.lat_in != null ? parseFloat(r.lat_in) : null));
-    const lng = r && (r.gps_lng != null ? parseFloat(r.gps_lng) : (r.lng_in != null ? parseFloat(r.lng_in) : null));
-    const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
+    const resolvedGps = _attHubResolveGps(item);
+    const lat = resolvedGps ? resolvedGps.lat : null;
+    const lng = resolvedGps ? resolvedGps.lng : null;
+    const hasGps = Boolean(resolvedGps);
+    const gpsTitle = resolvedGps && resolvedGps.source === 'scanner'
+      ? `พิกัดจากจุดติดตั้งเครื่องสแกน (${resolvedGps.deviceName})`
+      : 'พิกัด GPS จากการลงเวลาจริง';
 
     bodyEl.innerHTML = `
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -51927,10 +52111,14 @@ function renderAttendanceHubDetail() {
 
       <div class="rounded-2xl border border-slate-200 overflow-hidden">
         <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span class="font-bold text-slate-800"><i class="fa-solid fa-location-dot text-rose-500 mr-1.5" aria-hidden="true"></i>พิกัด GPS จากการลงเวลาจริง</span>
+          <span class="font-bold text-slate-800 inline-flex items-center gap-1.5 flex-wrap">
+            <i class="fa-solid ${resolvedGps && resolvedGps.source === 'scanner' ? 'fa-tower-broadcast text-sky-600' : 'fa-location-dot text-rose-500'}" aria-hidden="true"></i>
+            <span>${escapeHtml(gpsTitle)}</span>
+            ${resolvedGps && resolvedGps.source === 'scanner' ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-100 text-sky-800">จุดติดตั้งเครื่องสแกน</span>' : ''}
+          </span>
           ${hasGps
             ? `<a href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=17/${lat}/${lng}" target="_blank" rel="noopener noreferrer" class="text-brand-deep hover:underline font-semibold">${lat.toFixed(6)}, ${lng.toFixed(6)} ↗</a>`
-            : `<span class="text-slate-400">ไม่มีพิกัด GPS (เช่น สแกนนิ้ว / นำเข้าไฟล์ / ยังไม่ลงเวลา)</span>`}
+            : `<span class="text-slate-400">ไม่มีพิกัด GPS (หากสแกนนิ้ว กรุณาตั้งพิกัดในแท็บ พิกัดเครื่องสแกน)</span>`}
         </div>
         ${hasGps
           ? `<div id="att-hub-detail-map" class="w-full h-56 bg-slate-100 z-0"></div>`
@@ -52111,6 +52299,37 @@ function setAttendanceHubMapFilter(filter) {
   renderAttendanceHubMapPanel();
 }
 
+function _attHubResolveGps(item) {
+  const r = item && item.rec;
+  if (r) {
+    const rawLat = r.gps_lat != null ? parseFloat(r.gps_lat) : (r.lat_in != null ? parseFloat(r.lat_in) : NaN);
+    const rawLng = r.gps_lng != null ? parseFloat(r.gps_lng) : (r.lng_in != null ? parseFloat(r.lng_in) : NaN);
+    if (Number.isFinite(rawLat) && Number.isFinite(rawLng)) {
+      return { lat: rawLat, lng: rawLng, source: 'record', label: 'พิกัดจริง' };
+    }
+  }
+  const eid = item && item.empId ? String(item.empId).trim().toUpperCase() : '';
+  const deviceId = eid && attHubRawDeviceByEmp ? attHubRawDeviceByEmp[eid] : '';
+  if (deviceId && Array.isArray(attHubScannerDevices)) {
+    const dev = attHubScannerDevices.find(d => d && String(d.device_id || '').trim() === deviceId);
+    if (dev) {
+      const dLat = dev.gps_latitude != null ? parseFloat(dev.gps_latitude) : NaN;
+      const dLng = dev.gps_longitude != null ? parseFloat(dev.gps_longitude) : NaN;
+      if (Number.isFinite(dLat) && Number.isFinite(dLng)) {
+        return {
+          lat: dLat,
+          lng: dLng,
+          source: 'scanner',
+          deviceId: dev.device_id,
+          deviceName: dev.device_name || dev.branch_code || dev.device_id,
+          label: 'เครื่องสแกน'
+        };
+      }
+    }
+  }
+  return null;
+}
+
 function renderAttendanceHubMapPanel() {
   const listEl = document.getElementById('att-hub-map-list');
   const summaryEl = document.getElementById('att-hub-map-summary');
@@ -52126,29 +52345,34 @@ function renderAttendanceHubMapPanel() {
 
   const withGps = [];
   filtered.forEach(item => {
-    const lat = item.rec.gps_lat != null ? parseFloat(item.rec.gps_lat) : (item.rec.lat_in != null ? parseFloat(item.rec.lat_in) : null);
-    const lng = item.rec.gps_lng != null ? parseFloat(item.rec.gps_lng) : (item.rec.lng_in != null ? parseFloat(item.rec.lng_in) : null);
-    if (Number.isFinite(lat) && Number.isFinite(lng)) {
-      withGps.push({ item, lat, lng });
-    }
+    const gps = _attHubResolveGps(item);
+    if (gps) withGps.push({ item, ...gps });
   });
 
-  if (summaryEl) summaryEl.textContent = `${withGps.length} พิกัดจริง / ${filtered.length} รายการ`;
+  if (summaryEl) {
+    const fromScanner = withGps.filter(x => x.source === 'scanner').length;
+    summaryEl.textContent = fromScanner > 0
+      ? `${withGps.length} พิกัด (จากเครื่องสแกน ${fromScanner}) / ${filtered.length} รายการ`
+      : `${withGps.length} พิกัดจริง / ${filtered.length} รายการ`;
+  }
 
   listEl.innerHTML = filtered.length
     ? filtered.map(item => {
-        const lat = item.rec.gps_lat != null ? parseFloat(item.rec.gps_lat) : (item.rec.lat_in != null ? parseFloat(item.rec.lat_in) : null);
-        const lng = item.rec.gps_lng != null ? parseFloat(item.rec.gps_lng) : (item.rec.lng_in != null ? parseFloat(item.rec.lng_in) : null);
-        const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
+        const gps = _attHubResolveGps(item);
+        const hasGps = Boolean(gps);
+        const badgeClass = !hasGps
+          ? 'bg-slate-100 text-slate-500'
+          : (gps.source === 'scanner' ? 'bg-sky-50 text-sky-700' : 'bg-emerald-50 text-emerald-700');
+        const badgeText = !hasGps ? 'ไม่มี GPS' : (gps.source === 'scanner' ? 'เครื่องสแกน' : 'มี GPS');
         return `
-          <button type="button" onclick="${hasGps ? `focusAttendanceHubMapMarker(${lat}, ${lng}, '${escapeHtml(item.empId)}')` : `selectAttendanceHubEmployee('${escapeHtml(item.empId)}'); setAttendanceHubMode('master');`}"
+          <button type="button" onclick="${hasGps ? `focusAttendanceHubMapMarker(${gps.lat}, ${gps.lng}, '${escapeHtml(item.empId)}')` : `selectAttendanceHubEmployee('${escapeHtml(item.empId)}'); setAttendanceHubMode('master');`}"
             class="w-full text-left p-3 hover:bg-slate-50 transition flex items-center justify-between gap-2">
             <div class="min-w-0">
               <div class="font-semibold text-xs text-slate-900">${escapeHtml(item.name)}</div>
               <div class="text-[11px] text-slate-500">${escapeHtml(item.rec.time_in || '--:--')} – ${escapeHtml(item.rec.time_out || '--:--')} · ${escapeHtml(item.rec.project || '-')}</div>
             </div>
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${hasGps ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">
-              ${hasGps ? 'มี GPS' : 'ไม่มี GPS'}
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${badgeClass}">
+              ${badgeText}
             </span>
           </button>`;
       }).join('')
@@ -52163,9 +52387,10 @@ function renderAttendanceHubMapPanel() {
   attHubAllMarkers.forEach(m => { try { attHubAllMap.removeLayer(m); } catch (e) {} });
   attHubAllMarkers = [];
 
-  withGps.forEach(({ item, lat, lng }) => {
+  withGps.forEach(({ item, lat, lng, source, deviceName }) => {
+    const sourceLine = source === 'scanner' ? `<br><span style="color:#0369a1;">จุดติดตั้ง: ${escapeHtml(deviceName || 'เครื่องสแกน')}</span>` : '';
     const m = window.L.marker([lat, lng]).addTo(attHubAllMap)
-      .bindPopup(`<b>${escapeHtml(item.name)}</b><br>${escapeHtml(item.rec.time_in || '--:--')} – ${escapeHtml(item.rec.time_out || '--:--')}<br>${escapeHtml(item.rec.project || '-')}`);
+      .bindPopup(`<b>${escapeHtml(item.name)}</b><br>${escapeHtml(item.rec.time_in || '--:--')} – ${escapeHtml(item.rec.time_out || '--:--')}<br>${escapeHtml(item.rec.project || '-')}${sourceLine}`);
     attHubAllMarkers.push(m);
   });
 
@@ -52318,6 +52543,340 @@ function renderAttendanceGeofenceMasterList_() {
         </div>
       </button>`;
   }).join('');
+}
+
+// ── Master–Detail พิกัดเครื่องสแกนนิ้ว (Scanner Device GPS) ──
+async function loadAttendanceHubScannerDevices(force) {
+  const listEl = document.getElementById('scanner-gps-device-list');
+  if (force || !Array.isArray(attHubScannerDevices) || attHubScannerDevices.length === 0) {
+    if (listEl) listEl.innerHTML = '<div class="p-8 text-center text-xs text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-1.5" aria-hidden="true"></i>กำลังโหลดเครื่องสแกน…</div>';
+    if (typeof supabaseClient !== 'undefined' && supabaseClient) {
+      try {
+        const { data, error } = await supabaseClient
+          .from('agent_configs')
+          .select('device_id,device_name,branch_code,model,serial_no,ip_address,status,last_heartbeat,gps_latitude,gps_longitude')
+          .order('device_name', { ascending: true })
+          .limit(200);
+        if (error) throw error;
+        attHubScannerDevices = Array.isArray(data) ? data : [];
+      } catch (err) {
+        console.error('[ScannerGPS] load error:', err);
+        if (listEl) listEl.innerHTML = '<div class="p-8 text-center text-xs text-rose-600">โหลดรายชื่อเครื่องสแกนไม่สำเร็จ</div>';
+        return;
+      }
+    }
+  }
+  renderScannerGpsDeviceList_();
+  renderScannerGpsDetail_();
+}
+
+function handleScannerGpsSearch(val) {
+  attHubScannerSearch = String(val || '');
+  renderScannerGpsDeviceList_();
+}
+
+function setScannerGpsFilter(filter) {
+  attHubScannerFilter = filter || 'all';
+  document.querySelectorAll('.scgps-filter-btn').forEach(btn => {
+    const active = btn.dataset.scgpsFilter === attHubScannerFilter;
+    btn.className = active
+      ? 'scgps-filter-btn flex-1 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition'
+      : 'scgps-filter-btn flex-1 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition';
+  });
+  renderScannerGpsDeviceList_();
+}
+
+function selectScannerGpsDevice(deviceId) {
+  attHubScannerSelectedId = String(deviceId || '');
+  renderScannerGpsDeviceList_();
+  renderScannerGpsDetail_();
+}
+
+function _isScannerHasGps_(dev) {
+  if (!dev) return false;
+  const lat = dev.gps_latitude != null ? parseFloat(dev.gps_latitude) : NaN;
+  const lng = dev.gps_longitude != null ? parseFloat(dev.gps_longitude) : NaN;
+  return Number.isFinite(lat) && Number.isFinite(lng);
+}
+
+function _isScannerOnline_(dev) {
+  if (!dev || !dev.last_heartbeat) return false;
+  const ts = new Date(dev.last_heartbeat).getTime();
+  return Number.isFinite(ts) && (Date.now() - ts) <= 5 * 60 * 1000;
+}
+
+function renderScannerGpsDeviceList_() {
+  const container = document.getElementById('scanner-gps-device-list');
+  const totalEl = document.getElementById('scanner-gps-total-text');
+  const setCountEl = document.getElementById('scanner-gps-set-count');
+  const inlineTotalEl = document.getElementById('scanner-gps-total-inline');
+  if (!container) return;
+
+  const list = Array.isArray(attHubScannerDevices) ? attHubScannerDevices : [];
+  const setTotal = list.filter(_isScannerHasGps_).length;
+  if (totalEl) totalEl.textContent = `ทั้งหมด ${list.length} เครื่อง`;
+  if (setCountEl) setCountEl.textContent = String(setTotal);
+  if (inlineTotalEl) inlineTotalEl.textContent = `/ ${list.length}`;
+
+  const q = attHubScannerSearch.trim().toLowerCase();
+  const filtered = list.filter(dev => {
+    const hasGps = _isScannerHasGps_(dev);
+    const matchFilter = attHubScannerFilter === 'all' ||
+      (attHubScannerFilter === 'set' && hasGps) ||
+      (attHubScannerFilter === 'unset' && !hasGps);
+    const matchSearch = !q ||
+      String(dev.device_name || '').toLowerCase().includes(q) ||
+      String(dev.device_id || '').toLowerCase().includes(q) ||
+      String(dev.branch_code || '').toLowerCase().includes(q) ||
+      String(dev.ip_address || '').toLowerCase().includes(q) ||
+      String(dev.serial_no || '').toLowerCase().includes(q);
+    return matchFilter && matchSearch;
+  });
+
+  if (!filtered.length) {
+    container.innerHTML = '<div class="p-8 text-center text-xs text-slate-400">ไม่พบเครื่องสแกนที่ตรงเงื่อนไข</div>';
+    return;
+  }
+
+  if (!attHubScannerSelectedId || !filtered.some(d => d.device_id === attHubScannerSelectedId)) {
+    attHubScannerSelectedId = filtered[0].device_id;
+  }
+
+  container.innerHTML = filtered.map(dev => {
+    const isSelected = dev.device_id === attHubScannerSelectedId;
+    const hasGps = _isScannerHasGps_(dev);
+    const online = _isScannerOnline_(dev);
+    const name = dev.device_name || dev.device_id || 'เครื่องสแกน';
+    const badgeHtml = hasGps
+      ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 shrink-0">ระบุแล้ว</span>'
+      : '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 shrink-0">ยังไม่ระบุ</span>';
+    return `
+      <button type="button" data-scgps-id="${escapeHtml(dev.device_id)}" onclick="selectScannerGpsDevice(this.dataset.scgpsId)"
+        class="w-full text-left p-3.5 flex items-start gap-3 transition ${isSelected ? 'bg-sky-50/80 border-l-4 border-l-sky-600' : 'hover:bg-slate-50 border-l-4 border-l-transparent'}">
+        <div class="relative w-9 h-9 rounded-xl ${hasGps ? 'bg-sky-100 text-sky-700' : 'bg-slate-100 text-slate-500'} flex items-center justify-center shrink-0">
+          <i class="fa-solid fa-fingerprint text-sm" aria-hidden="true"></i>
+          <span class="w-2.5 h-2.5 rounded-full border-2 border-white ${online ? 'bg-emerald-500' : 'bg-slate-400'} absolute -bottom-0.5 -right-0.5" title="${online ? 'ออนไลน์' : 'ออฟไลน์'}"></span>
+        </div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-start justify-between gap-2">
+            <p class="font-semibold text-xs text-slate-900 leading-snug">${escapeHtml(name)}</p>
+            ${badgeHtml}
+          </div>
+          <p class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(dev.branch_code || 'ไม่ระบุสาขา')} · ${escapeHtml(dev.device_id)}</p>
+        </div>
+      </button>`;
+  }).join('');
+}
+
+async function initScannerGpsMap_() {
+  if (typeof loadAttendanceLeaflet_ === 'function') {
+    await loadAttendanceLeaflet_();
+  }
+  const mapEl = document.getElementById('scanner-gps-map');
+  if (!mapEl || typeof window.L === 'undefined') return;
+  if (!attHubScannerMap) {
+    const defaultCenter = typeof ATT_CENTER !== 'undefined' ? ATT_CENTER : [14.998704, 103.099836];
+    attHubScannerMap = window.L.map(mapEl, { center: defaultCenter, zoom: 13 });
+    window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap', maxZoom: 19 }).addTo(attHubScannerMap);
+    attHubScannerMap.on('click', ev => {
+      const latEl = document.getElementById('scanner-gps-lat');
+      const lngEl = document.getElementById('scanner-gps-lng');
+      if (latEl) latEl.value = ev.latlng.lat.toFixed(6);
+      if (lngEl) lngEl.value = ev.latlng.lng.toFixed(6);
+      syncScannerGpsMarker_(ev.latlng.lat, ev.latlng.lng, false);
+    });
+  }
+  setTimeout(() => { try { attHubScannerMap.invalidateSize(); } catch (e) {} }, 120);
+}
+
+function _updateScannerGpsOsmLink_(lat, lng) {
+  const link = document.getElementById('scanner-gps-open-osm');
+  if (!link) return;
+  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+    link.href = `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lng.toFixed(6)}#map=17/${lat.toFixed(6)}/${lng.toFixed(6)}`;
+  } else {
+    link.href = 'https://www.openstreetmap.org/';
+  }
+}
+
+function syncScannerGpsMarker_(lat, lng, pan) {
+  if (!attHubScannerMap || typeof window.L === 'undefined') return;
+  if (attHubScannerMarker) {
+    try { attHubScannerMap.removeLayer(attHubScannerMarker); } catch (e) {}
+    attHubScannerMarker = null;
+  }
+  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+    attHubScannerMarker = window.L.marker([lat, lng], { draggable: true }).addTo(attHubScannerMap);
+    attHubScannerMarker.on('dragend', ev => {
+      const pos = ev.target.getLatLng();
+      const latEl = document.getElementById('scanner-gps-lat');
+      const lngEl = document.getElementById('scanner-gps-lng');
+      if (latEl) latEl.value = pos.lat.toFixed(6);
+      if (lngEl) lngEl.value = pos.lng.toFixed(6);
+      _updateScannerGpsOsmLink_(pos.lat, pos.lng);
+    });
+    if (pan) attHubScannerMap.setView([lat, lng], 16);
+    _updateScannerGpsOsmLink_(lat, lng);
+  } else {
+    _updateScannerGpsOsmLink_(NaN, NaN);
+  }
+}
+
+async function renderScannerGpsDetail_() {
+  const emptyEl = document.getElementById('scanner-gps-empty');
+  const editorEl = document.getElementById('scanner-gps-editor');
+  if (!emptyEl || !editorEl) return;
+
+  const dev = (Array.isArray(attHubScannerDevices) ? attHubScannerDevices : []).find(d => d && d.device_id === attHubScannerSelectedId);
+  if (!dev) {
+    emptyEl.classList.remove('hidden');
+    editorEl.classList.add('hidden');
+    return;
+  }
+
+  emptyEl.classList.add('hidden');
+  editorEl.classList.remove('hidden');
+
+  const titleEl = document.getElementById('scanner-gps-title');
+  const badgeEl = document.getElementById('scanner-gps-status-badge');
+  const metaEl = document.getElementById('scanner-gps-meta');
+  const latEl = document.getElementById('scanner-gps-lat');
+  const lngEl = document.getElementById('scanner-gps-lng');
+  const hintEl = document.getElementById('scanner-gps-hint');
+
+  const hasGps = _isScannerHasGps_(dev);
+  const online = _isScannerOnline_(dev);
+  if (titleEl) titleEl.textContent = dev.device_name || dev.device_id;
+  if (badgeEl) {
+    badgeEl.className = hasGps
+      ? 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800'
+      : 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800';
+    badgeEl.textContent = hasGps ? 'ระบุพิกัดแล้ว' : 'ยังไม่ระบุพิกัด';
+  }
+  if (metaEl) {
+    metaEl.textContent = `${online ? 'ออนไลน์' : 'ออฟไลน์'} • สาขา: ${dev.branch_code || '-'} • รหัส: ${dev.device_id}${dev.ip_address ? ' • IP: ' + dev.ip_address : ''}`;
+  }
+  const lat = hasGps ? parseFloat(dev.gps_latitude) : NaN;
+  const lng = hasGps ? parseFloat(dev.gps_longitude) : NaN;
+  if (latEl) latEl.value = hasGps ? lat.toFixed(6) : '';
+  if (lngEl) lngEl.value = hasGps ? lng.toFixed(6) : '';
+  if (hintEl) hintEl.textContent = hasGps ? 'คลิกแผนที่หรือลากหมุดเพื่อปรับพิกัดได้' : 'ยังไม่มีพิกัดจุดติดตั้ง กรุณาคลิกแผนที่หรือกรอกพิกัด';
+
+  await initScannerGpsMap_();
+  syncScannerGpsMarker_(lat, lng, hasGps);
+}
+
+function applyScannerGpsCoordinates_() {
+  const latEl = document.getElementById('scanner-gps-lat');
+  const lngEl = document.getElementById('scanner-gps-lng');
+  const hintEl = document.getElementById('scanner-gps-hint');
+  const lat = parseFloat(latEl ? latEl.value : '');
+  const lng = parseFloat(lngEl ? lngEl.value : '');
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    if (hintEl) hintEl.textContent = 'พิกัดไม่ถูกต้อง (ละติจูด -90..90, ลองจิจูด -180..180)';
+    if (typeof showToast === 'function') showToast('กรุณากรอกพิกัดละติจูด/ลองจิจูดให้ถูกต้อง', 'warning');
+    return;
+  }
+  syncScannerGpsMarker_(lat, lng, true);
+  if (hintEl) hintEl.textContent = 'ปักหมุดตามพิกัดแล้ว อย่าลืมกด "บันทึกพิกัดเครื่องสแกน"';
+}
+
+function useCurrentLocationForScannerGps() {
+  const hintEl = document.getElementById('scanner-gps-hint');
+  if (!navigator.geolocation) {
+    if (hintEl) hintEl.textContent = 'เบราว์เซอร์ไม่รองรับ GPS';
+    return;
+  }
+  if (hintEl) hintEl.textContent = 'กำลังอ่านพิกัด GPS ปัจจุบัน…';
+  navigator.geolocation.getCurrentPosition(pos => {
+    const lat = pos.coords.latitude;
+    const lng = pos.coords.longitude;
+    const latEl = document.getElementById('scanner-gps-lat');
+    const lngEl = document.getElementById('scanner-gps-lng');
+    if (latEl) latEl.value = lat.toFixed(6);
+    if (lngEl) lngEl.value = lng.toFixed(6);
+    syncScannerGpsMarker_(lat, lng, true);
+    if (hintEl) hintEl.textContent = 'ดึงพิกัดปัจจุบันแล้ว กรุณากด "บันทึกพิกัดเครื่องสแกน"';
+  }, () => {
+    if (hintEl) hintEl.textContent = 'ไม่สามารถเข้าถึงตำแหน่ง GPS ได้';
+  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+}
+
+function clearScannerGpsInputs() {
+  const latEl = document.getElementById('scanner-gps-lat');
+  const lngEl = document.getElementById('scanner-gps-lng');
+  const hintEl = document.getElementById('scanner-gps-hint');
+  if (latEl) latEl.value = '';
+  if (lngEl) lngEl.value = '';
+  syncScannerGpsMarker_(NaN, NaN, false);
+  if (hintEl) hintEl.textContent = 'ล้างพิกัดแล้ว กด "บันทึกพิกัดเครื่องสแกน" เพื่อยืนยันการลบพิกัด';
+}
+
+function resetScannerGpsEditor() {
+  renderScannerGpsDetail_();
+  if (typeof showToast === 'function') showToast('คืนค่าพิกัดเดิมของเครื่องสแกนแล้ว', 'info');
+}
+
+async function saveScannerGpsConfig() {
+  const dev = (Array.isArray(attHubScannerDevices) ? attHubScannerDevices : []).find(d => d && d.device_id === attHubScannerSelectedId);
+  if (!dev) return;
+  const latStr = String(document.getElementById('scanner-gps-lat')?.value || '').trim();
+  const lngStr = String(document.getElementById('scanner-gps-lng')?.value || '').trim();
+  const statusEl = document.getElementById('scanner-gps-save-status');
+  const saveBtn = document.getElementById('scanner-gps-save-btn');
+
+  let gpsLatitude = null;
+  let gpsLongitude = null;
+  if (latStr !== '' || lngStr !== '') {
+    const lat = Number(latStr);
+    const lng = Number(lngStr);
+    if (latStr === '' || lngStr === '' || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      if (typeof showToast === 'function') showToast('กรุณากรอกทั้งละติจูดและลองจิจูดให้ถูกต้อง (หรือเว้นว่างทั้งคู่เพื่อล้างพิกัด)', 'warning');
+      return;
+    }
+    gpsLatitude = Number(lat.toFixed(7));
+    gpsLongitude = Number(lng.toFixed(7));
+  }
+
+  const token = (typeof sessionToken !== 'undefined' && sessionToken)
+    ? sessionToken
+    : (sessionStorage.getItem('hrbtc_session_token') || '');
+  if (!currentEmployeeId || !token) {
+    if (typeof showToast === 'function') showToast('เซสชันผู้ดูแลหมดอายุ กรุณาเข้าสู่ระบบใหม่', 'error');
+    return;
+  }
+
+  if (saveBtn) saveBtn.disabled = true;
+  if (statusEl) statusEl.textContent = 'กำลังบันทึกพิกัดเครื่องสแกน…';
+  try {
+    const response = await fetchWithTimeout(SERVER_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'scanAgent_UpdateConfig',
+        adminId: currentEmployeeId,
+        sessionToken: token,
+        deviceId: dev.device_id,
+        gpsLatitude,
+        gpsLongitude
+      })
+    });
+    if (!response || response.status !== 'success') {
+      throw new Error((response && response.message) || 'บันทึกพิกัดไม่สำเร็จ');
+    }
+    dev.gps_latitude = gpsLatitude;
+    dev.gps_longitude = gpsLongitude;
+    renderScannerGpsDeviceList_();
+    renderScannerGpsDetail_();
+    if (statusEl) statusEl.textContent = gpsLatitude != null ? `บันทึกพิกัด ${gpsLatitude.toFixed(6)}, ${gpsLongitude.toFixed(6)} เรียบร้อยแล้ว` : 'ล้างพิกัดเครื่องสแกนเรียบร้อยแล้ว';
+    if (typeof showToast === 'function') showToast('บันทึกพิกัดเครื่องสแกนเรียบร้อยแล้ว', 'success');
+  } catch (err) {
+    console.error('[ScannerGPS] save error:', err);
+    if (statusEl) statusEl.textContent = 'บันทึกพิกัดไม่สำเร็จ: ' + (err.message || err);
+    if (typeof showToast === 'function') showToast('บันทึกพิกัดไม่สำเร็จ: ' + (err.message || err), 'error');
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+  }
 }
 </script>
     <!-- Image Modal สำหรับรายการลงเวลา (Section 2.55) -->
