@@ -52655,6 +52655,17 @@ function _attHubResolveGps(item) {
       return { lat: rawLat, lng: rawLng, source: 'record', label: 'พิกัดจริง' };
     }
   }
+  const excList = (item && Array.isArray(item.mapPending))
+    ? item.mapPending
+    : (item && Array.isArray(item.geoPending) ? item.geoPending : []);
+  const exc = excList.length > 0 ? excList[0] : null;
+  if (exc) {
+    const eLat = exc.gps_lat != null ? parseFloat(exc.gps_lat) : NaN;
+    const eLng = exc.gps_lng != null ? parseFloat(exc.gps_lng) : NaN;
+    if (Number.isFinite(eLat) && Number.isFinite(eLng)) {
+      return { lat: eLat, lng: eLng, source: 'exception', label: 'นอกเขต/รอตรวจ' };
+    }
+  }
   const eid = item && item.empId ? String(item.empId).trim().toUpperCase() : '';
   const deviceId = eid && attHubRawDeviceByEmp ? attHubRawDeviceByEmp[eid] : '';
   if (deviceId && Array.isArray(attHubScannerDevices)) {
@@ -53032,6 +53043,15 @@ function _attHubResolveChannelInfo_(item, gpsSource, deviceName) {
   const src = String(rec.source || '').trim();
   const mode = String(rec.scan_mode || '').trim().toLowerCase();
   const srcLower = src.toLowerCase();
+  if (gpsSource === 'exception' || (!src && !mode && item && Array.isArray(item.mapPending) && item.mapPending.length > 0)) {
+    const exc = (item && Array.isArray(item.mapPending) && item.mapPending[0]) || (item && Array.isArray(item.geoPending) && item.geoPending[0]) || {};
+    const reasonText = typeof geofenceExceptionReasonLabel_ === 'function'
+      ? geofenceExceptionReasonLabel_(exc.geofence_result)
+      : (exc.geofence_result || 'นอกพื้นที่ที่กำหนด');
+    const punchText = exc.punch_type === 'OUT' ? 'ออกงาน' : 'เข้างาน';
+    const chanText = exc.channel ? `${punchText} · ${exc.channel}` : punchText;
+    return { label: `คำขอนอกพื้นที่ (${chanText})`, icon: 'fa-location-crosshairs', color: '#b91c1c', bg: '#fef2f2', border: '#fecaca', detail: reasonText };
+  }
   if (mode === 'self') {
     return { label: 'สแกนใบหน้า (สแกนเอง)', icon: 'fa-camera', color: '#047857', bg: '#ecfdf5', border: '#a7f3d0', detail: src || '' };
   }
@@ -53109,9 +53129,23 @@ function renderAttendanceHubMapPanel() {
   const canReviewGeo = typeof hasAdminMenuPermission === 'function' ? hasAdminMenuPermission('geofence-exceptions') : false;
   const selfIdUpper = (typeof currentEmployeeId !== 'undefined' && currentEmployeeId) ? String(currentEmployeeId).trim().toUpperCase() : '';
 
-  const model = _buildAttendanceHubEmployeesModel().filter(item => item.rec);
+  const _excMatchesDate = (exc) => {
+    if (!exc || !attHubSelectedDate) return true;
+    const ts = exc.attempted_at || exc.created_at;
+    if (!ts) return true;
+    const d = new Date(ts);
+    if (!Number.isFinite(d.getTime())) return true;
+    const bkkDate = d.toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+    return bkkDate === attHubSelectedDate;
+  };
+  const model = _buildAttendanceHubEmployeesModel()
+    .map(item => {
+      const datePending = Array.isArray(item.geoPending) ? item.geoPending.filter(_excMatchesDate) : [];
+      return Object.assign({}, item, { mapPending: datePending });
+    })
+    .filter(item => item.rec || item.mapPending.length > 0);
   const isOutzoneItem = (item) => {
-    if (item.pendingCount > 0) return true;
+    if ((item.mapPending && item.mapPending.length > 0) || item.pendingCount > 0) return true;
     const gz = String((item.rec && item.rec.geofence_result) || '').toLowerCase();
     return gz.indexOf('outside') >= 0 || gz.indexOf('นอก') >= 0;
   };
@@ -53155,7 +53189,11 @@ function renderAttendanceHubMapPanel() {
           ? '<span class="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-slate-100 text-slate-500 whitespace-nowrap">ไม่มี GPS</span>'
           : (gps.source === 'scanner' ? '<span class="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-sky-100 text-sky-700 whitespace-nowrap">เครื่องสแกน</span>' : '');
         const isSelf = selfIdUpper && String(item.empId || '').trim().toUpperCase() === selfIdUpper;
-        const pendingExc = (outzone && canReviewGeo && !isSelf && Array.isArray(item.geoPending) && item.geoPending.length > 0) ? item.geoPending[0] : null;
+        const pendingList = Array.isArray(item.mapPending) ? item.mapPending : (Array.isArray(item.geoPending) ? item.geoPending : []);
+        const pendingExc = (outzone && canReviewGeo && !isSelf && pendingList.length > 0) ? pendingList[0] : null;
+        const displayTimeIn = (item.rec && item.rec.time_in) || (pendingExc && pendingExc.attempted_at ? new Date(pendingExc.attempted_at).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' }) : '--:--');
+        const displayTimeOut = (item.rec && item.rec.time_out) || '--:--';
+        const displayProject = (item.rec && item.rec.project) || (pendingExc && pendingExc.project) || '-';
         const quickActionsHtml = pendingExc
           ? `<div class="flex items-center gap-1.5 mt-2 pt-2 border-t border-red-100">
                <button type="button" onclick="event.stopPropagation(); reviewAttendanceGeofenceException(${Number(pendingExc.id)}, 'approve')" class="flex-1 py-1 px-2 rounded-lg text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition">✓ อนุมัติ</button>
@@ -53176,7 +53214,7 @@ function renderAttendanceHubMapPanel() {
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <div class="font-semibold text-xs text-slate-900 leading-snug">${escapeHtml(item.name)}</div>
-                <div class="text-[11px] text-slate-500 leading-snug">${escapeHtml(item.rec.time_in || '--:--')} – ${escapeHtml(item.rec.time_out || '--:--')} · ${escapeHtml(item.rec.project || '-')}</div>
+                <div class="text-[11px] text-slate-500 leading-snug">${escapeHtml(displayTimeIn)} – ${escapeHtml(displayTimeOut)} · ${escapeHtml(displayProject)}</div>
               </div>
               <div class="flex flex-col items-end gap-1 shrink-0">
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${statusClass}">${statusText}</span>
@@ -53245,7 +53283,11 @@ function renderAttendanceHubMapPanel() {
          <div style="display:none;">${channelBoxHtml}</div>`
       : channelBoxHtml;
     const isSelf = selfIdUpper && String(item.empId || '').trim().toUpperCase() === selfIdUpper;
-    const pendingExc = (outzone && canReviewGeo && !isSelf && Array.isArray(item.geoPending) && item.geoPending.length > 0) ? item.geoPending[0] : null;
+    const pendingList = Array.isArray(item.mapPending) ? item.mapPending : (Array.isArray(item.geoPending) ? item.geoPending : []);
+    const pendingExc = (outzone && canReviewGeo && !isSelf && pendingList.length > 0) ? pendingList[0] : null;
+    const popupTimeIn = (item.rec && item.rec.time_in) || (pendingExc && pendingExc.attempted_at ? new Date(pendingExc.attempted_at).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' }) : '--:--');
+    const popupTimeOut = (item.rec && item.rec.time_out) || '--:--';
+    const popupProject = (item.rec && item.rec.project) || (pendingExc && pendingExc.project) || '-';
     const popupActions = pendingExc
       ? `<div style="display:flex;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #e2e8f0;">
            <button type="button" onclick="reviewAttendanceGeofenceException(${Number(pendingExc.id)}, 'approve')" style="flex:1;padding:5px 8px;border-radius:8px;border:none;background:#059669;color:#fff;font-size:11px;font-weight:700;cursor:pointer;">✓ อนุมัติ</button>
@@ -53258,7 +53300,7 @@ function renderAttendanceHubMapPanel() {
           <b style="font-size:13px;color:#0f172a;">${escapeHtml(item.name)}</b>
           <span style="background:${statusBg};color:#fff;font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;">${escapeHtml(statusLabel)}</span>
         </div>
-        <div style="font-size:11px;color:#475569;">${escapeHtml(item.rec.time_in || '--:--')} – ${escapeHtml(item.rec.time_out || '--:--')} · ${escapeHtml(item.rec.project || '-')}</div>
+        <div style="font-size:11px;color:#475569;">${escapeHtml(popupTimeIn)} – ${escapeHtml(popupTimeOut)} · ${escapeHtml(popupProject)}</div>
         ${coordsLine}
         ${mediaHtml}
         ${popupActions}
