@@ -33009,7 +33009,7 @@ function closeEmployeeModal() {
 
                         if (!res || res.status !== 'success') {
                             if (tbody) {
-                                tbody.innerHTML = `<tr><td colspan="9" class="py-6 text-center text-rose-600"><i class="fa-solid fa-circle-xmark" aria-hidden="true"></i> โหลดไม่สำเร็จ: ${escapeHtml(res?.message || 'ไม่ทราบสาเหตุ')}</td></tr>`;
+                                tbody.innerHTML = `<tr><td class="py-6 text-center text-xs text-rose-600"><i class="fa-solid fa-circle-xmark" aria-hidden="true"></i> โหลดไม่สำเร็จ: ${escapeHtml(res?.message || 'ไม่ทราบสาเหตุ')}</td></tr>`;
                             }
                             return;
                         }
@@ -33020,7 +33020,7 @@ function closeEmployeeModal() {
 
                     } catch (err) {
                         if (tbody) {
-                            tbody.innerHTML = `<tr><td colspan="9" class="py-6 text-center text-rose-600"><i class="fa-solid fa-circle-xmark" aria-hidden="true"></i> เกิดข้อผิดพลาด: ${escapeHtml(err.message || String(err))}</td></tr>`;
+                            tbody.innerHTML = `<tr><td class="py-6 text-center text-xs text-rose-600"><i class="fa-solid fa-circle-xmark" aria-hidden="true"></i> เกิดข้อผิดพลาด: ${escapeHtml(err.message || String(err))}</td></tr>`;
                         }
                     }
                 }
@@ -53081,17 +53081,40 @@ function _attHubResolveChannelInfo_(item, gpsSource, deviceName) {
   return { label: src || mode || 'ไม่ระบุช่องทางลงเวลา', icon: 'fa-clock', color: '#475569', bg: '#f8fafc', border: '#e2e8f0', detail: '' };
 }
 
+function _attHubSafeHttpUrl_(url) {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  return /^https?:\/\//i.test(s) ? s : '';
+}
+
+function openAttendanceHubPhoto_(empId, recId) {
+  const rid = recId != null ? String(recId) : '';
+  const eid = String(empId || '').trim().toUpperCase();
+  let info = (rid && attHubPhotoByRecId && attHubPhotoByRecId[rid]) || (eid && attHubPhotoByEmp && attHubPhotoByEmp[eid]) || null;
+  if (info && info.isFaceLog && typeof adminOpenFaceEvidence === 'function') {
+    adminOpenFaceEvidence(String(empId || ''), attHubSelectedDate);
+    return;
+  }
+  const rec = (attHubDateRecords || []).find(r => r && ((rid && String(r.id) === rid) || (eid && String(r.emp_id || '').trim().toUpperCase() === eid)));
+  const safeUrl = _attHubSafeHttpUrl_((info && info.url) || (rec && rec.photo_url));
+  if (safeUrl) {
+    window.open(safeUrl, '_blank', 'noopener,noreferrer');
+  }
+}
+
 function _attHubResolveAttendancePhoto_(item) {
   const rec = item && item.rec;
   const rid = rec && rec.id != null ? String(rec.id) : '';
   if (rid && attHubPhotoByRecId && attHubPhotoByRecId[rid]) {
-    return attHubPhotoByRecId[rid];
+    const safeUrl = _attHubSafeHttpUrl_(attHubPhotoByRecId[rid].url);
+    if (safeUrl) return Object.assign({}, attHubPhotoByRecId[rid], { url: safeUrl });
   }
   const eid = item && item.empId ? String(item.empId).trim().toUpperCase() : '';
   if (eid && attHubPhotoByEmp && attHubPhotoByEmp[eid]) {
-    return attHubPhotoByEmp[eid];
+    const safeUrl = _attHubSafeHttpUrl_(attHubPhotoByEmp[eid].url);
+    if (safeUrl) return Object.assign({}, attHubPhotoByEmp[eid], { url: safeUrl });
   }
-  const directUrl = rec && rec.photo_url ? String(rec.photo_url).trim() : '';
+  const directUrl = _attHubSafeHttpUrl_(rec && rec.photo_url);
   if (directUrl) {
     return { url: directUrl, scanMode: rec.scan_mode || '', isFaceLog: false };
   }
@@ -53267,13 +53290,12 @@ function renderAttendanceHubMapPanel() {
           <div style="font-size:10px;opacity:0.85;">${escapeHtml(channelInfo.detail ? `${channelInfo.detail} · ไม่มีภาพถ่าย` : 'ไม่มีภาพถ่ายตอนลงเวลา')}</div>
         </div>
       </div>`;
-    const photoClick = (photoInfo && photoInfo.isFaceLog && typeof adminOpenFaceEvidence === 'function')
-      ? `adminOpenFaceEvidence('${escapeHtml(item.empId)}','${escapeHtml(attHubSelectedDate)}')`
-      : (photoInfo ? `window.open('${escapeHtml(photoInfo.url)}','_blank','noopener')` : '');
+    const safeEmpIdAttr = escapeHtml(item.empId);
+    const safeRecIdArg = (item.rec && item.rec.id != null) ? escapeHtml(String(item.rec.id)) : '';
     const mediaHtml = photoInfo
       ? `<div style="margin-top:6px;">
-           <button type="button" onclick="${photoClick}" style="display:block;width:100%;padding:0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;cursor:pointer;" title="คลิกเพื่อดูภาพขยาย">
-             <img src="${escapeHtml(photoInfo.url)}" alt="ภาพถ่ายลงเวลา ${escapeHtml(item.name)}" style="width:100%;height:128px;object-fit:cover;display:block;" onerror="this.closest('button').style.display='none';this.closest('div').nextElementSibling.style.display='block';">
+           <button type="button" onclick="openAttendanceHubPhoto_('${safeEmpIdAttr}','${safeRecIdArg}')" style="display:block;width:100%;padding:0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;cursor:pointer;" title="คลิกเพื่อดูภาพขยาย">
+             <img src="${escapeHtml(photoInfo.url)}" alt="ภาพถ่ายลงเวลา ${escapeHtml(item.name)}" style="width:100%;height:128px;object-fit:cover;display:block;" onerror="var w=this.parentElement.parentElement;w.style.display='none';if(w.nextElementSibling)w.nextElementSibling.style.display='block';">
            </button>
            <div style="font-size:10px;color:#475569;margin-top:3px;display:flex;align-items:center;justify-content:space-between;gap:6px;">
              <span><i class="fa-solid ${channelInfo.icon}" style="color:${channelInfo.color};margin-right:3px;" aria-hidden="true"></i>${escapeHtml(channelInfo.label)}</span>
