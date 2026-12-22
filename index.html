@@ -51997,14 +51997,14 @@ async function refreshAttendanceHub(options = {}) {
         tasks.push(
           supabaseClient
             .from('time_records')
-            .select('id,emp_id,date,time_in,time_out,status,status_key,late_minutes,ot_hours,project,source,scan_mode,geofence_result,gps_lat,gps_lng,lat_in,lng_in,is_edited')
+            .select('id,emp_id,date,time_in,time_out,status,status_key,late_minutes,ot_hours,project_in,project_out,source,scan_mode,geofence_result,gps_lat,gps_lng,lat_in,lng_in,is_edited')
             .eq('date', dateKey)
             .limit(1000)
         );
         tasks.push(
           supabaseClient
             .from('leave_requests')
-            .select('id,emp_id,leave_type,start_date,end_date,status,total_days')
+            .select('id,emp_id,leave_type,start_date,end_date,status,days_count')
             .lte('start_date', dateKey)
             .gte('end_date', dateKey)
             .in('status', ['อนุมัติแล้ว', 'รออนุมัติ', 'ฝ่ายบุคคลตรวจสอบ', 'ผู้บริหารอนุมัติ'])
@@ -52046,7 +52046,13 @@ async function refreshAttendanceHub(options = {}) {
       const leaveRes = results[1];
       const devRes = results[2];
       const rawRes = results[3];
-      attHubDateRecords = (recRes && !recRes.error && Array.isArray(recRes.data)) ? recRes.data : [];
+      if (recRes && recRes.error) console.warn('[AttendanceHub] time_records error:', recRes.error);
+      if (leaveRes && leaveRes.error) console.warn('[AttendanceHub] leave_requests error:', leaveRes.error);
+      if (devRes && devRes.error) console.warn('[AttendanceHub] agent_configs error:', devRes.error);
+      if (rawRes && rawRes.error) console.warn('[AttendanceHub] attendance_raw error:', rawRes.error);
+      attHubDateRecords = (recRes && !recRes.error && Array.isArray(recRes.data))
+        ? recRes.data.map(r => Object.assign({}, r, { project: r.project_in || r.project_out || '' }))
+        : [];
       attHubDateLeaves = (leaveRes && !leaveRes.error && Array.isArray(leaveRes.data)) ? leaveRes.data : [];
       if (devRes && !devRes.error && Array.isArray(devRes.data)) {
         attHubScannerDevices = devRes.data;
@@ -52530,7 +52536,7 @@ async function _loadAttendanceHubEmployeeHistory(empId) {
   try {
     const { data, error } = await supabaseClient
       .from('time_records')
-      .select('date,time_in,time_out,status,late_minutes,ot_hours,project,source')
+      .select('date,time_in,time_out,status,late_minutes,ot_hours,project_in,project_out,source')
       .eq('emp_id', empId)
       .order('date', { ascending: false })
       .limit(14);
@@ -52562,7 +52568,7 @@ async function _loadAttendanceHubEmployeeHistory(empId) {
                 <td class="py-2.5 px-3 font-mono font-semibold">${escapeHtml(r.time_out || '--:--')}</td>
                 <td class="py-2.5 px-3">${Number(r.late_minutes || 0)}</td>
                 <td class="py-2.5 px-3">${Number(r.ot_hours || 0)}</td>
-                <td class="py-2.5 px-3">${escapeHtml(r.status || '-')} <span class="text-slate-400">${r.project ? '· ' + escapeHtml(r.project) : ''}</span></td>
+                <td class="py-2.5 px-3">${escapeHtml(r.status || '-')} <span class="text-slate-400">${(r.project_in || r.project_out) ? '· ' + escapeHtml(r.project_in || r.project_out) : ''}</span></td>
               </tr>`).join('')}
           </tbody>
         </table>
