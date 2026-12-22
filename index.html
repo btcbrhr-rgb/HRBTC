@@ -6605,6 +6605,19 @@
                                         <i class="fa-solid fa-location-dot" aria-hidden="true"></i> ปักหมุดตามพิกัดที่กรอก
                                     </button>
                                     <p id="scanner-gps-hint" class="min-h-4 text-[10px] text-slate-500" role="status" aria-live="polite"></p>
+                                    <div id="scanner-gps-backfill-box" class="pt-3 border-t border-slate-200 space-y-2">
+                                        <p class="text-[11px] font-bold text-slate-800 flex items-center gap-1.5">
+                                            <i class="fa-solid fa-clock-rotate-left text-sky-600" aria-hidden="true"></i> กระจายพิกัดให้ข้อมูลเก่า
+                                        </p>
+                                        <label class="inline-flex items-start gap-2 text-[10px] text-slate-600 cursor-pointer leading-4">
+                                            <input id="scanner-gps-backfill-overwrite" type="checkbox" class="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-sky-600 focus:ring-sky-600">
+                                            <span>อัปเดตทับพิกัดเดิมของรายการสแกนนิ้ว (ไม่ทับพิกัดจริงจาก Web / มือถือ)</span>
+                                        </label>
+                                        <button type="button" id="scanner-gps-backfill-btn" onclick="backfillScannerGpsRecords()" class="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed transition">
+                                            <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> กระจายพิกัดย้อนหลังลง time_records
+                                        </button>
+                                        <p class="text-[10px] leading-4 text-slate-500">ค่าเริ่มต้นจะเติมเฉพาะรายการเก่าที่ยังไม่มีพิกัด โดยไม่แก้ข้อมูลดิบ (attendance_raw)</p>
+                                    </div>
                                 </div>
                             </div>
 
@@ -52922,6 +52935,8 @@ async function openScannerGpsModal(deviceId) {
   modal.classList.remove('hidden');
   const statusEl = document.getElementById('scanner-gps-save-status');
   if (statusEl) statusEl.textContent = 'พิกัดจะ Snapshot ลง time_records เมื่อประมวลผลเวลารอบใหม่ และใช้เป็นพิกัดสำรองสำหรับรายการเก่าทันที';
+  const overwriteEl = document.getElementById('scanner-gps-backfill-overwrite');
+  if (overwriteEl) overwriteEl.checked = false;
   await renderScannerGpsDetail_();
 }
 
@@ -53017,6 +53032,8 @@ async function renderScannerGpsDetail_() {
       : 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800';
     badgeEl.textContent = hasGps ? 'ระบุพิกัดแล้ว' : 'ยังไม่ระบุพิกัด';
   }
+  const backfillBtn = document.getElementById('scanner-gps-backfill-btn');
+  if (backfillBtn) backfillBtn.disabled = !hasGps;
   if (metaEl) {
     metaEl.textContent = `${online ? 'ออนไลน์' : 'ออฟไลน์'} • สาขา: ${dev.branch_code || '-'} • รหัส: ${dev.device_id}${dev.ip_address ? ' • IP: ' + dev.ip_address : ''}`;
   }
@@ -53117,7 +53134,7 @@ async function saveScannerGpsConfig() {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
-        action: 'scanAgent_UpdateConfig',
+        action: 'agentUpdateConfig',
         adminId: currentEmployeeId,
         sessionToken: token,
         deviceId: dev.device_id,
@@ -53130,6 +53147,8 @@ async function saveScannerGpsConfig() {
     }
     dev.gps_latitude = gpsLatitude;
     dev.gps_longitude = gpsLongitude;
+    const backfillBtn = document.getElementById('scanner-gps-backfill-btn');
+    if (backfillBtn) backfillBtn.disabled = !(gpsLatitude != null && gpsLongitude != null);
     if (typeof loadScanDevices === 'function') loadScanDevices();
     if (statusEl) statusEl.textContent = gpsLatitude != null ? `บันทึกพิกัด ${gpsLatitude.toFixed(6)}, ${gpsLongitude.toFixed(6)} เรียบร้อยแล้ว` : 'ล้างพิกัดเครื่องสแกนเรียบร้อยแล้ว';
     if (typeof showToast === 'function') showToast('บันทึกพิกัดเครื่องสแกนเรียบร้อยแล้ว', 'success');
@@ -53140,6 +53159,75 @@ async function saveScannerGpsConfig() {
     if (typeof showToast === 'function') showToast('บันทึกพิกัดไม่สำเร็จ: ' + (err.message || err), 'error');
   } finally {
     if (saveBtn) saveBtn.disabled = false;
+  }
+}
+
+async function backfillScannerGpsRecords() {
+  const dev = (Array.isArray(attHubScannerDevices) ? attHubScannerDevices : []).find(d => d && d.device_id === attHubScannerSelectedId);
+  if (!dev) return;
+  if (!_isScannerHasGps_(dev)) {
+    if (typeof showToast === 'function') showToast('กรุณาบันทึกพิกัดเครื่องสแกนก่อนกระจายพิกัดย้อนหลัง', 'warning');
+    return;
+  }
+
+  const savedLat = parseFloat(dev.gps_latitude);
+  const savedLng = parseFloat(dev.gps_longitude);
+  const latStr = String(document.getElementById('scanner-gps-lat')?.value || '').trim();
+  const lngStr = String(document.getElementById('scanner-gps-lng')?.value || '').trim();
+  const inputLat = Number(latStr);
+  const inputLng = Number(lngStr);
+  if (!Number.isFinite(inputLat) || !Number.isFinite(inputLng) || Math.abs(inputLat - savedLat) > 0.000001 || Math.abs(inputLng - savedLng) > 0.000001) {
+    if (typeof showToast === 'function') showToast('พบพิกัดที่ยังไม่ได้บันทึก กรุณากด "บันทึกพิกัดเครื่องสแกน" ก่อนกระจายย้อนหลัง', 'warning');
+    return;
+  }
+
+  const overwrite = Boolean(document.getElementById('scanner-gps-backfill-overwrite')?.checked);
+  const modeText = overwrite
+    ? 'อัปเดตทับพิกัดเดิมของรายการสแกนนิ้ว (ยกเว้น Web / มือถือ / พิกัดจาก raw)'
+    : 'เติมเฉพาะรายการเก่าที่ยังไม่มีพิกัด';
+  const confirmed = confirm(`ยืนยันกระจายพิกัดเครื่อง "${dev.device_name || dev.device_id}"\nพิกัด: ${savedLat.toFixed(6)}, ${savedLng.toFixed(6)}\nรูปแบบ: ${modeText}`);
+  if (!confirmed) return;
+
+  const token = (typeof sessionToken !== 'undefined' && sessionToken)
+    ? sessionToken
+    : (sessionStorage.getItem('hrbtc_session_token') || '');
+  if (!currentEmployeeId || !token) {
+    if (typeof showToast === 'function') showToast('เซสชันผู้ดูแลหมดอายุ กรุณาเข้าสู่ระบบใหม่', 'error');
+    return;
+  }
+
+  const btn = document.getElementById('scanner-gps-backfill-btn');
+  const statusEl = document.getElementById('scanner-gps-save-status');
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = 'กำลังกระจายพิกัดย้อนหลังลง time_records…';
+  try {
+    const response = await fetchWithTimeout(SERVER_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'agentBackfillScannerGps',
+        adminId: currentEmployeeId,
+        sessionToken: token,
+        deviceId: dev.device_id,
+        overwrite
+      })
+    });
+    if (!response || response.status !== 'success') {
+      throw new Error((response && response.message) || 'กระจายพิกัดย้อนหลังไม่สำเร็จ');
+    }
+    const result = response.data || {};
+    const msg = `กระจายพิกัดสำเร็จ: อัปเดต ${Number(result.updatedRecords || 0).toLocaleString()} รายการ (พบประวัติสแกน ${Number(result.matchedDays || 0).toLocaleString()} วัน-คน)`;
+    if (statusEl) statusEl.textContent = msg;
+    if (typeof showToast === 'function') showToast(msg, 'success');
+    if (typeof attHubActiveMode !== 'undefined' && attHubActiveMode === 'map' && typeof refreshAttendanceHub === 'function') {
+      refreshAttendanceHub();
+    }
+  } catch (err) {
+    console.error('[ScannerGPS] backfill error:', err);
+    if (statusEl) statusEl.textContent = 'กระจายพิกัดย้อนหลังไม่สำเร็จ: ' + (err.message || err);
+    if (typeof showToast === 'function') showToast('กระจายพิกัดย้อนหลังไม่สำเร็จ: ' + (err.message || err), 'error');
+  } finally {
+    if (btn) btn.disabled = !_isScannerHasGps_(dev);
   }
 }
 </script>
